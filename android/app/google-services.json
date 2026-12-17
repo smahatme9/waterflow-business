@@ -1,6 +1,7 @@
 {
   "project_info": {
     "project_number": "1070789787040",
+    "firebase_url": "https://waterflow-plant-default-rtdb.asia-southeast1.firebasedatabase.app",
     "project_id": "waterflow-plant",
     "storage_bucket": "waterflow-plant.firebasestorage.app"
   },

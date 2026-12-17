@@ -64,9 +64,13 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       final auth = FirebaseAuth.instance;
       final UserCredential cred;
       if (_isRegister) {
-        cred = await auth.createUserWithEmailAndPassword(email: email, password: pass);
+        cred = await auth
+            .createUserWithEmailAndPassword(email: email, password: pass)
+            .timeout(const Duration(seconds: 20));
       } else {
-        cred = await auth.signInWithEmailAndPassword(email: email, password: pass);
+        cred = await auth
+            .signInWithEmailAndPassword(email: email, password: pass)
+            .timeout(const Duration(seconds: 20));
       }
 
       final user = cred.user;
@@ -84,19 +88,26 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
 
       if (_isRegister && role == UserRole.vendor) {
         final fallbackName = email.split('@').first;
-        await ref.read(waterRepositoryProvider).saveVendor(
-              VendorModel(
-                id: user.uid,
-                businessName: name.isNotEmpty ? name : fallbackName,
-                ownerName: name.isNotEmpty ? name : fallbackName,
-                phone: phone.startsWith('+91') ? phone : '+91$phone',
-                upiId: '',
-                address: '',
-                state: 'Maharashtra',
-                city: '',
-                createdAt: DateTime.now().millisecondsSinceEpoch,
-              ),
-            );
+        try {
+          await ref
+              .read(waterRepositoryProvider)
+              .saveVendor(
+                VendorModel(
+                  id: user.uid,
+                  businessName: name.isNotEmpty ? name : fallbackName,
+                  ownerName: name.isNotEmpty ? name : fallbackName,
+                  phone: phone.startsWith('+91') ? phone : '+91$phone',
+                  upiId: '',
+                  address: '',
+                  state: 'Maharashtra',
+                  city: '',
+                  createdAt: DateTime.now().millisecondsSinceEpoch,
+                ),
+              )
+              .timeout(const Duration(seconds: 8));
+        } catch (_) {
+          // Never hang on login if RTDB rules/URL are still initializing.
+        }
       }
 
       ref.read(isAuthenticatedProvider.notifier).state = true;

@@ -1,5 +1,7 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import '../../core/utils/balance_calculator.dart';
+import '../demo_data/seed_data.dart';
 import '../models/bill_model.dart';
 import '../models/customer_model.dart';
 import '../models/delivery_model.dart';
@@ -15,11 +17,26 @@ import '../models/vendor_model.dart';
 import 'water_repository.dart';
 
 /// Firebase Realtime Database implementation matching `firebase/database.rules.json`.
+/// Supports explicit database URL via `--dart-define=RTDB_URL=...` when `google-services.json`
+/// was downloaded before creating a non-US (e.g. Singapore) Realtime Database.
 class FirebaseWaterRepository implements WaterRepository {
   FirebaseWaterRepository({
     required this.vendorId,
     FirebaseDatabase? database,
-  }) : _db = database ?? FirebaseDatabase.instance;
+  }) : _db = database ?? _defaultDatabase();
+
+  static const _configuredDbUrl = String.fromEnvironment('RTDB_URL');
+  static const _timeout = Duration(seconds: 12);
+
+  static FirebaseDatabase _defaultDatabase() {
+    if (_configuredDbUrl.isNotEmpty) {
+      return FirebaseDatabase.instanceFor(
+        app: Firebase.app(),
+        databaseURL: _configuredDbUrl,
+      );
+    }
+    return FirebaseDatabase.instance;
+  }
 
   @override
   final String vendorId;
@@ -27,9 +44,11 @@ class FirebaseWaterRepository implements WaterRepository {
 
   DatabaseReference _node(String name) => _db.ref('$name/$vendorId');
 
+  Future<DataSnapshot> _get(DatabaseReference ref) => ref.get().timeout(_timeout);
+
   @override
   Future<VendorModel> getVendor() async {
-    final snap = await _db.ref('vendors/$vendorId').get();
+    final snap = await _get(_db.ref('vendors/$vendorId'));
     if (!snap.exists || snap.value == null) {
       return VendorModel(
         id: vendorId,
@@ -48,12 +67,20 @@ class FirebaseWaterRepository implements WaterRepository {
 
   @override
   Future<void> saveVendor(VendorModel vendor) =>
-      _db.ref('vendors/$vendorId').set(vendor.toJson());
+      _db.ref('vendors/$vendorId').set(vendor.toJson()).timeout(_timeout);
 
   @override
   Future<List<ProductModel>> getProducts() async {
-    final snap = await _node('products').get();
-    if (!snap.exists || snap.value is! Map) return [];
+    final snap = await _get(_node('products'));
+    if (!snap.exists || snap.value is! Map) {
+      final defaults = SeedData.products();
+      for (final p in defaults) {
+        try {
+          await saveProduct(p);
+        } catch (_) {}
+      }
+      return defaults;
+    }
     final map = snap.value as Map<dynamic, dynamic>;
     return map.entries
         .map((e) => ProductModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>))
@@ -62,11 +89,11 @@ class FirebaseWaterRepository implements WaterRepository {
 
   @override
   Future<void> saveProduct(ProductModel product) =>
-      _node('products').child(product.id).set(product.toJson());
+      _node('products').child(product.id).set(product.toJson()).timeout(_timeout);
 
   @override
   Future<List<GroupModel>> getGroups() async {
-    final snap = await _node('groups').get();
+    final snap = await _get(_node('groups'));
     if (!snap.exists || snap.value is! Map) return [];
     final map = snap.value as Map<dynamic, dynamic>;
     return map.entries
@@ -76,14 +103,15 @@ class FirebaseWaterRepository implements WaterRepository {
 
   @override
   Future<void> saveGroup(GroupModel group) =>
-      _node('groups').child(group.id).set(group.toJson());
+      _node('groups').child(group.id).set(group.toJson()).timeout(_timeout);
 
   @override
-  Future<void> deleteGroup(String groupId) => _node('groups').child(groupId).remove();
+  Future<void> deleteGroup(String groupId) =>
+      _node('groups').child(groupId).remove().timeout(_timeout);
 
   @override
   Future<List<StaffModel>> getStaff() async {
-    final snap = await _node('staff').get();
+    final snap = await _get(_node('staff'));
     if (!snap.exists || snap.value is! Map) return [];
     final map = snap.value as Map<dynamic, dynamic>;
     return map.entries
@@ -93,14 +121,15 @@ class FirebaseWaterRepository implements WaterRepository {
 
   @override
   Future<void> saveStaff(StaffModel staff) =>
-      _node('staff').child(staff.id).set(staff.toJson());
+      _node('staff').child(staff.id).set(staff.toJson()).timeout(_timeout);
 
   @override
-  Future<void> deleteStaff(String staffId) => _node('staff').child(staffId).remove();
+  Future<void> deleteStaff(String staffId) =>
+      _node('staff').child(staffId).remove().timeout(_timeout);
 
   @override
   Future<List<CustomerModel>> getCustomers() async {
-    final snap = await _node('customers').get();
+    final snap = await _get(_node('customers'));
     if (!snap.exists || snap.value is! Map) return [];
     final map = snap.value as Map<dynamic, dynamic>;
     return map.entries
@@ -110,16 +139,16 @@ class FirebaseWaterRepository implements WaterRepository {
 
   @override
   Future<void> saveCustomer(CustomerModel customer) =>
-      _node('customers').child(customer.id).set(customer.toJson());
+      _node('customers').child(customer.id).set(customer.toJson()).timeout(_timeout);
 
   @override
   Future<void> deleteCustomer(String customerId) =>
-      _node('customers').child(customerId).remove();
+      _node('customers').child(customerId).remove().timeout(_timeout);
 
   @override
   Future<List<DeliveryModel>> getDeliveries({String? dateKey, String? customerId}) async {
     final ref = dateKey != null ? _node('deliveries').child(dateKey) : _node('deliveries');
-    final snap = await ref.get();
+    final snap = await _get(ref);
     if (!snap.exists || snap.value is! Map) return [];
     final results = <DeliveryModel>[];
     final map = snap.value as Map<dynamic, dynamic>;
@@ -150,8 +179,8 @@ class FirebaseWaterRepository implements WaterRepository {
 
   @override
   Future<void> recordDelivery(DeliveryModel delivery) async {
-    await _node('deliveries').child(delivery.dateKey).child(delivery.id).set(delivery.toJson());
-    final custSnap = await _node('customers').child(delivery.customerId).get();
+    await _node('deliveries').child(delivery.dateKey).child(delivery.id).set(delivery.toJson()).timeout(_timeout);
+    final custSnap = await _get(_node('customers').child(delivery.customerId));
     if (custSnap.exists && custSnap.value is Map) {
       final customer = CustomerModel.fromJson(delivery.customerId, custSnap.value as Map<dynamic, dynamic>);
       await saveCustomer(BalanceCalculator.applyDelivery(customer, delivery));
@@ -167,8 +196,8 @@ class FirebaseWaterRepository implements WaterRepository {
 
   @override
   Future<void> deleteDelivery(DeliveryModel delivery) async {
-    await _node('deliveries').child(delivery.dateKey).child(delivery.id).remove();
-    final custSnap = await _node('customers').child(delivery.customerId).get();
+    await _node('deliveries').child(delivery.dateKey).child(delivery.id).remove().timeout(_timeout);
+    final custSnap = await _get(_node('customers').child(delivery.customerId));
     if (custSnap.exists && custSnap.value is Map) {
       final customer = CustomerModel.fromJson(delivery.customerId, custSnap.value as Map<dynamic, dynamic>);
       await saveCustomer(BalanceCalculator.revertDelivery(customer, delivery));
@@ -184,7 +213,7 @@ class FirebaseWaterRepository implements WaterRepository {
 
   @override
   Future<List<OrderModel>> getOrders() async {
-    final snap = await _node('orders').get();
+    final snap = await _get(_node('orders'));
     if (!snap.exists || snap.value is! Map) return [];
     final map = snap.value as Map<dynamic, dynamic>;
     final list = map.entries
@@ -196,18 +225,18 @@ class FirebaseWaterRepository implements WaterRepository {
 
   @override
   Future<void> saveOrder(OrderModel order) =>
-      _node('orders').child(order.id).set(order.toJson());
+      _node('orders').child(order.id).set(order.toJson()).timeout(_timeout);
 
   @override
   Future<void> updateOrderStatus(String orderId, OrderStatus status, {String? staffId}) async {
     final updates = <String, Object?>{'status': status.key};
     if (staffId != null) updates['assignedStaffId'] = staffId;
-    await _node('orders').child(orderId).update(updates);
+    await _node('orders').child(orderId).update(updates).timeout(_timeout);
   }
 
   @override
   Future<List<BillModel>> getBills() async {
-    final snap = await _node('bills').get();
+    final snap = await _get(_node('bills'));
     if (!snap.exists || snap.value is! Map) return [];
     final map = snap.value as Map<dynamic, dynamic>;
     final list = map.entries
@@ -219,14 +248,15 @@ class FirebaseWaterRepository implements WaterRepository {
 
   @override
   Future<void> saveBill(BillModel bill) =>
-      _node('bills').child(bill.id).set(bill.toJson());
+      _node('bills').child(bill.id).set(bill.toJson()).timeout(_timeout);
 
   @override
-  Future<void> deleteBill(String billId) => _node('bills').child(billId).remove();
+  Future<void> deleteBill(String billId) =>
+      _node('bills').child(billId).remove().timeout(_timeout);
 
   @override
   Future<List<ExpenseModel>> getExpenses() async {
-    final snap = await _node('expenses').get();
+    final snap = await _get(_node('expenses'));
     if (!snap.exists || snap.value is! Map) return [];
     final map = snap.value as Map<dynamic, dynamic>;
     final list = map.entries
@@ -238,14 +268,15 @@ class FirebaseWaterRepository implements WaterRepository {
 
   @override
   Future<void> saveExpense(ExpenseModel expense) =>
-      _node('expenses').child(expense.id).set(expense.toJson());
+      _node('expenses').child(expense.id).set(expense.toJson()).timeout(_timeout);
 
   @override
-  Future<void> deleteExpense(String expenseId) => _node('expenses').child(expenseId).remove();
+  Future<void> deleteExpense(String expenseId) =>
+      _node('expenses').child(expenseId).remove().timeout(_timeout);
 
   @override
   Future<List<MaintenanceModel>> getMaintenanceLogs() async {
-    final snap = await _node('maintenance').get();
+    final snap = await _get(_node('maintenance'));
     if (!snap.exists || snap.value is! Map) return [];
     final map = snap.value as Map<dynamic, dynamic>;
     final list = map.entries
@@ -257,14 +288,15 @@ class FirebaseWaterRepository implements WaterRepository {
 
   @override
   Future<void> saveMaintenance(MaintenanceModel log) =>
-      _node('maintenance').child(log.id).set(log.toJson());
+      _node('maintenance').child(log.id).set(log.toJson()).timeout(_timeout);
 
   @override
-  Future<void> deleteMaintenance(String logId) => _node('maintenance').child(logId).remove();
+  Future<void> deleteMaintenance(String logId) =>
+      _node('maintenance').child(logId).remove().timeout(_timeout);
 
   @override
   Future<List<VehicleLoadModel>> getVehicleLoads() async {
-    final snap = await _node('vehicleLoads').get();
+    final snap = await _get(_node('vehicleLoads'));
     if (!snap.exists || snap.value is! Map) return [];
     final map = snap.value as Map<dynamic, dynamic>;
     final list = map.entries
@@ -276,5 +308,5 @@ class FirebaseWaterRepository implements WaterRepository {
 
   @override
   Future<void> saveVehicleLoad(VehicleLoadModel load) =>
-      _node('vehicleLoads').child(load.id).set(load.toJson());
+      _node('vehicleLoads').child(load.id).set(load.toJson()).timeout(_timeout);
 }

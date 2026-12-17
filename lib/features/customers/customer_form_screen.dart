@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/india_locations.dart';
 import '../../data/models/customer_model.dart';
 import '../../data/repositories/providers.dart';
@@ -23,6 +24,7 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
   String _city = 'Amravati';
   String _groupId = '';
   bool _isActive = true;
+  bool _saving = false;
   Map<String, List<String>> _locations = {};
   CustomerModel? _existing;
 
@@ -36,8 +38,10 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
     final loc = await IndiaLocations.load();
     CustomerModel? existing;
     if (widget.customerId != null) {
-      final list = await ref.read(waterRepositoryProvider).getCustomers();
-      existing = list.where((c) => c.id == widget.customerId).firstOrNull;
+      try {
+        final list = await ref.read(waterRepositoryProvider).getCustomers();
+        existing = list.where((c) => c.id == widget.customerId).firstOrNull;
+      } catch (_) {}
     }
     if (!mounted) return;
     setState(() {
@@ -69,35 +73,52 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
-    final id = _existing?.id ?? 'cust_${DateTime.now().millisecondsSinceEpoch}';
-    final rates = Map<String, double>.from(_existing?.customRates ?? {});
-    final parsedRate = double.tryParse(_jarRateCtrl.text.trim());
-    if (parsedRate != null && parsedRate > 0) {
-      rates['jar_20l'] = parsedRate;
-    } else {
-      rates.remove('jar_20l');
-    }
+    if (!_formKey.currentState!.validate() || _saving) return;
+    setState(() => _saving = true);
+    try {
+      final id = _existing?.id ?? 'cust_${DateTime.now().millisecondsSinceEpoch}';
+      final rates = Map<String, double>.from(_existing?.customRates ?? {});
+      final parsedRate = double.tryParse(_jarRateCtrl.text.trim());
+      if (parsedRate != null && parsedRate > 0) {
+        rates['jar_20l'] = parsedRate;
+      } else {
+        rates.remove('jar_20l');
+      }
 
-    final model = CustomerModel(
-      id: id,
-      name: _nameCtrl.text.trim(),
-      phone: _phoneCtrl.text.trim(),
-      address: _addressCtrl.text.trim(),
-      state: _state,
-      city: _city,
-      groupId: _groupId,
-      qrCodeId: _existing?.qrCodeId ?? 'WF-$id',
-      dueAmount: _existing?.dueAmount ?? 0,
-      isActive: _isActive,
-      jarBalances: _existing?.jarBalances ?? {},
-      customRates: rates,
-      lat: _existing?.lat ?? 20.9374,
-      lng: _existing?.lng ?? 77.7796,
-    );
-    await ref.read(waterRepositoryProvider).saveCustomer(model);
-    triggerRefresh(ref);
-    if (mounted) context.pop();
+      final model = CustomerModel(
+        id: id,
+        name: _nameCtrl.text.trim(),
+        phone: _phoneCtrl.text.trim(),
+        address: _addressCtrl.text.trim(),
+        state: _state,
+        city: _city,
+        groupId: _groupId,
+        qrCodeId: _existing?.qrCodeId ?? 'WF-$id',
+        dueAmount: _existing?.dueAmount ?? 0,
+        isActive: _isActive,
+        jarBalances: _existing?.jarBalances ?? {},
+        customRates: rates,
+        lat: _existing?.lat ?? 20.9374,
+        lng: _existing?.lng ?? 77.7796,
+      );
+      await ref
+          .read(waterRepositoryProvider)
+          .saveCustomer(model)
+          .timeout(const Duration(seconds: 12));
+      triggerRefresh(ref);
+      if (mounted) context.pop();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppTheme.dangerRed,
+            content: Text('Could not save customer: $e'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
@@ -134,9 +155,15 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
             const SizedBox(height: 12),
             if (states.isNotEmpty) ...[
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 value: states.contains(_state) ? _state : states.first,
                 decoration: const InputDecoration(labelText: 'State'),
-                items: states.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
+                items: states
+                    .map((s) => DropdownMenuItem(
+                          value: s,
+                          child: Text(s, overflow: TextOverflow.ellipsis),
+                        ))
+                    .toList(),
                 onChanged: (v) {
                   if (v == null) return;
                   setState(() {
@@ -148,9 +175,15 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 value: cities.contains(_city) ? _city : cities.first,
                 decoration: const InputDecoration(labelText: 'City'),
-                items: cities.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                items: cities
+                    .map((c) => DropdownMenuItem(
+                          value: c,
+                          child: Text(c, overflow: TextOverflow.ellipsis),
+                        ))
+                    .toList(),
                 onChanged: (v) {
                   if (v != null) setState(() => _city = v);
                 },
@@ -159,11 +192,12 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
             ],
             if (groups.isNotEmpty) ...[
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 value: groups.any((g) => g.id == _groupId) ? _groupId : '',
                 decoration: const InputDecoration(labelText: 'Route / Area Group'),
                 items: [
-                  const DropdownMenuItem(value: '', child: Text('Unassigned')),
-                  ...groups.map((g) => DropdownMenuItem(value: g.id, child: Text(g.name))),
+                  const DropdownMenuItem(value: '', child: Text('Unassigned', overflow: TextOverflow.ellipsis)),
+                  ...groups.map((g) => DropdownMenuItem(value: g.id, child: Text(g.name, overflow: TextOverflow.ellipsis))),
                 ],
                 onChanged: (v) => setState(() => _groupId = v ?? ''),
               ),
@@ -186,9 +220,15 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
             ),
             const SizedBox(height: 20),
             FilledButton.icon(
-              onPressed: _save,
-              icon: const Icon(Icons.save),
-              label: const Text('Save Customer'),
+              onPressed: _saving ? null : _save,
+              icon: _saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Icon(Icons.save),
+              label: Text(_saving ? 'Saving...' : 'Save Customer'),
             ),
           ],
         ),
