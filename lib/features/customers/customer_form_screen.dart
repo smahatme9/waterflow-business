@@ -181,11 +181,15 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text(_existing == null ? 'Add Customer' : 'Edit Customer')),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
-          children: [
+      body: SafeArea(
+        top: false,
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
             TextFormField(
               controller: _nameCtrl,
               decoration: const InputDecoration(labelText: 'Customer Name *'),
@@ -336,7 +340,9 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                   : const Icon(Icons.save),
               label: Text(_saving ? 'Saving...' : 'Save Customer'),
             ),
-          ],
+              ],
+            ),
+          ),
         ),
       ),
     );

@@ -73,7 +73,7 @@ class DeliveriesScreen extends ConsumerWidget {
                 margin: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
                   title: Text(d.customerName, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: Text('${d.dateKey} • +${d.totalDelivered} / -${d.totalReturned} • ${d.paymentMode.label}'),
+                  subtitle: Text('${d.timestamp > 0 ? AppFormatters.displayDateTime(DateTime.fromMillisecondsSinceEpoch(d.timestamp)) : d.dateKey} • +${d.totalDelivered} / -${d.totalReturned} • ${d.paymentMode.label}'),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

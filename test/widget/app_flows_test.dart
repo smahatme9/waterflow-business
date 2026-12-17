@@ -170,15 +170,18 @@ void main() {
   });
 
   testWidgets('CustomerFormScreen validates required fields', (tester) async {
+    _setPhoneViewport(tester);
     await tester.pumpWidget(
       const ProviderScope(child: MaterialApp(home: CustomerFormScreen())),
     );
     await tester.pumpAndSettle();
     final saveBtn = find.text('Save Customer');
-    await tester.scrollUntilVisible(saveBtn, 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(saveBtn);
+    await tester.pumpAndSettle();
     await tester.tap(saveBtn);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Name is required'), -200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('Name is required'));
+    await tester.pumpAndSettle();
     expect(find.text('Name is required'), findsOneWidget);
     expect(find.text('Enter a valid phone number'), findsOneWidget);
     expect(find.text('Address is required'), findsOneWidget);
