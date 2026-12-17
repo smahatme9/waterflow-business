@@ -29,14 +29,18 @@ void main() {
     expect(find.text('Next'), findsOneWidget);
   });
 
-  testWidgets('Auth screen displays role selector and demo mode button', (tester) async {
+  testWidgets('Auth screen displays role selector, email login, and hides demo mode', (tester) async {
+    _setPhoneViewport(tester);
     await tester.pumpWidget(
       const ProviderScope(child: MaterialApp(home: AuthScreen())),
     );
-    expect(find.text('Local Demo Mode'), findsOneWidget);
+    expect(find.text('Local Demo Mode'), findsNothing);
     expect(find.text('Vendor'), findsOneWidget);
     expect(find.text('Staff'), findsOneWidget);
     expect(find.text('Customer'), findsOneWidget);
+    expect(find.text('Sign In'), findsOneWidget);
+    expect(find.text('Email Address'), findsOneWidget);
+    expect(find.text('Password'), findsOneWidget);
   });
 
   testWidgets('Vendor dashboard shows full KPIs and admin modules', (tester) async {

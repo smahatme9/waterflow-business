@@ -13,14 +13,13 @@ Future<void> main() async {
 
   final prefs = await SharedPreferences.getInstance();
   final onboardingDone = prefs.getBool(AppConstants.prefOnboardingDone) ?? false;
-  final demoMode = prefs.getBool(AppConstants.prefDemoMode) ?? true;
 
-  // Attempt Firebase initialization gracefully so Local Demo Mode works without google-services.json.
+  // Live production Firebase mode (Demo Mode disabled).
   try {
     await Firebase.initializeApp();
     FirebaseDatabase.instance.setPersistenceEnabled(true);
   } catch (_) {
-    // Firebase credentials not configured yet; Local Demo Mode remains available.
+    // Handle initialization failure gracefully if config is missing.
   }
 
   try {
@@ -33,7 +32,7 @@ Future<void> main() async {
     ProviderScope(
       overrides: [
         onboardingDoneProvider.overrideWith((_) => onboardingDone),
-        demoModeProvider.overrideWith((_) => demoMode),
+        demoModeProvider.overrideWith((_) => false),
       ],
       child: const WaterFlowApp(),
     ),
