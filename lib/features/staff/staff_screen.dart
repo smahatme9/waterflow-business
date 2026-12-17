@@ -67,7 +67,19 @@ class StaffScreen extends ConsumerWidget {
               leading: const CircleAvatar(child: Icon(Icons.badge)),
               title: Text(s.name, style: const TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text('${s.phone} • ${s.assignedVehicle}'),
-              trailing: Text('$count trips', style: const TextStyle(fontWeight: FontWeight.bold)),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('$count trips', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline, size: 20),
+                    onPressed: () async {
+                      await ref.read(waterRepositoryProvider).deleteStaff(s.id);
+                      triggerRefresh(ref);
+                    },
+                  ),
+                ],
+              ),
             ),
           );
         },

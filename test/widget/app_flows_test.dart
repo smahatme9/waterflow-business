@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waterflow_business/data/models/enums.dart';
+import 'package:waterflow_business/data/repositories/providers.dart';
 import 'package:waterflow_business/features/auth/auth_screen.dart';
 import 'package:waterflow_business/features/customers/customer_form_screen.dart';
 import 'package:waterflow_business/features/dashboard/dashboard_screen.dart';
@@ -25,14 +27,45 @@ void main() {
     expect(find.text('Customer'), findsOneWidget);
   });
 
-  testWidgets('Dashboard renders KPI cards', (tester) async {
+  testWidgets('Vendor dashboard shows full KPIs and admin modules', (tester) async {
     await tester.pumpWidget(
-      const ProviderScope(child: MaterialApp(home: DashboardScreen())),
+      ProviderScope(
+        overrides: [userRoleProvider.overrideWith((_) => UserRole.vendor)],
+        child: const MaterialApp(home: DashboardScreen()),
+      ),
     );
     await tester.pumpAndSettle();
     expect(find.text("Today's Overview"), findsOneWidget);
-    expect(find.text('Deliveries Today'), findsOneWidget);
     expect(find.text('Total Market Due'), findsOneWidget);
+    expect(find.text('Accounting'), findsOneWidget);
+  });
+
+  testWidgets('Staff dashboard hides admin modules and shows field tools', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [userRoleProvider.overrideWith((_) => UserRole.staff)],
+        child: const MaterialApp(home: DashboardScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('My Route Today'), findsOneWidget);
+    expect(find.text('Field Tools'), findsOneWidget);
+    expect(find.text('Accounting'), findsNothing);
+    expect(find.text('Total Market Due'), findsNothing);
+  });
+
+  testWidgets('Customer dashboard shows only personal account widgets', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [userRoleProvider.overrideWith((_) => UserRole.customer)],
+        child: const MaterialApp(home: DashboardScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('My Jars in Use'), findsOneWidget);
+    expect(find.text('Place New Water Order'), findsOneWidget);
+    expect(find.text('Accounting'), findsNothing);
+    expect(find.text('Total Market Due'), findsNothing);
   });
 
   testWidgets('CustomerFormScreen validates required fields', (tester) async {

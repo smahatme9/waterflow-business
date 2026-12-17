@@ -124,7 +124,19 @@ class AccountingScreen extends ConsumerWidget {
                 leading: Icon(e.isIncome ? Icons.arrow_downward : Icons.arrow_upward, color: e.isIncome ? AppTheme.successGreen : AppTheme.dangerRed),
                 title: Text(e.title),
                 subtitle: Text(e.category),
-                trailing: Text(AppFormatters.currency(e.amount), style: const TextStyle(fontWeight: FontWeight.bold)),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(AppFormatters.currency(e.amount), style: const TextStyle(fontWeight: FontWeight.bold)),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline, size: 20),
+                      onPressed: () async {
+                        await ref.read(waterRepositoryProvider).deleteExpense(e.id);
+                        triggerRefresh(ref);
+                      },
+                    ),
+                  ],
+                ),
               ),
             ),
         ],

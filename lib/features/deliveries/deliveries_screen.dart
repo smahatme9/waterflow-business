@@ -3,11 +3,42 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../data/models/customer_model.dart';
 import '../../data/repositories/providers.dart';
 import 'quick_delivery_sheet.dart';
 
 class DeliveriesScreen extends ConsumerWidget {
   const DeliveriesScreen({super.key});
+
+  Future<void> _pickCustomerAndDeliver(BuildContext context, List<CustomerModel> customers) async {
+    final chosen = await showDialog<CustomerModel>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Select Customer'),
+        children: customers
+            .map(
+              (c) => SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, c),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    Text('${c.address} • Jars: ${c.totalJarsInUse}', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                  ],
+                ),
+              ),
+            )
+            .toList(),
+      ),
+    );
+    if (chosen != null && context.mounted) {
+      showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => QuickDeliverySheet(customer: chosen),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -17,15 +48,7 @@ class DeliveriesScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Deliveries Ledger')),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: customers.isEmpty
-            ? null
-            : () {
-                showModalBottomSheet(
-                  context: context,
-                  isScrollControlled: true,
-                  builder: (_) => QuickDeliverySheet(customer: customers.first),
-                );
-              },
+        onPressed: customers.isEmpty ? null : () => _pickCustomerAndDeliver(context, customers),
         icon: const Icon(Icons.add),
         label: const Text('Quick Delivery'),
       ),
@@ -58,10 +81,7 @@ class DeliveriesScreen extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           Text(AppFormatters.currency(d.billTotal), style: const TextStyle(fontWeight: FontWeight.bold)),
-                          Text(
-                            'Paid ${AppFormatters.currency(d.amountPaid)}',
-                            style: const TextStyle(fontSize: 11, color: AppTheme.successGreen),
-                          ),
+                          Text('Paid ${AppFormatters.currency(d.amountPaid)}', style: const TextStyle(fontSize: 11, color: AppTheme.successGreen)),
                         ],
                       ),
                       IconButton(

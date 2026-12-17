@@ -5,6 +5,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../data/models/enums.dart';
 import '../../data/models/order_model.dart';
+import '../../data/models/staff_model.dart';
 import '../../data/repositories/providers.dart';
 
 class OrdersScreen extends ConsumerWidget {
@@ -79,13 +80,35 @@ class OrdersScreen extends ConsumerWidget {
     }
   }
 
+  Future<void> _assignStaffDialog(BuildContext context, WidgetRef ref, String orderId, List<StaffModel> staffList) async {
+    final chosen = await showDialog<StaffModel>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Assign Delivery Staff'),
+        children: staffList
+            .map(
+              (s) => SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, s),
+                child: Text('${s.name} (${s.assignedVehicle})'),
+              ),
+            )
+            .toList(),
+      ),
+    );
+    if (chosen != null) {
+      await ref.read(waterRepositoryProvider).updateOrderStatus(orderId, OrderStatus.assigned, staffId: chosen.id);
+      triggerRefresh(ref);
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final role = ref.watch(userRoleProvider);
     final ordersAsync = ref.watch(ordersProvider);
     final staffList = ref.watch(staffProvider).valueOrNull ?? [];
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Orders')),
+      appBar: AppBar(title: Text(role == UserRole.customer ? 'My Orders' : 'Orders')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _placeOrderDialog(context, ref),
         icon: const Icon(Icons.add_shopping_cart),
@@ -118,10 +141,7 @@ class OrdersScreen extends ConsumerWidget {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Expanded(
-                            child: Text(
-                              '${o.customerName} • ${o.quantity}x ${o.productName}',
-                              style: const TextStyle(fontWeight: FontWeight.bold),
-                            ),
+                            child: Text('${o.customerName} • ${o.quantity}x ${o.productName}', style: const TextStyle(fontWeight: FontWeight.bold)),
                           ),
                           Chip(
                             label: Text(o.status.label, style: const TextStyle(fontSize: 11)),
@@ -132,47 +152,40 @@ class OrdersScreen extends ConsumerWidget {
                         ],
                       ),
                       if (o.note.isNotEmpty) Text(o.note, style: TextStyle(color: Colors.grey.shade600)),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          if (o.status == OrderStatus.pending)
-                            FilledButton.tonal(
-                              onPressed: () async {
-                                await ref.read(waterRepositoryProvider).updateOrderStatus(o.id, OrderStatus.accepted);
-                                triggerRefresh(ref);
-                              },
-                              child: const Text('Accept'),
+                      if (role != UserRole.customer) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            if (o.status == OrderStatus.pending)
+                              FilledButton.tonal(
+                                onPressed: () async {
+                                  await ref.read(waterRepositoryProvider).updateOrderStatus(o.id, OrderStatus.accepted);
+                                  triggerRefresh(ref);
+                                },
+                                child: const Text('Accept'),
+                              ),
+                            if (role == UserRole.vendor && (o.status == OrderStatus.pending || o.status == OrderStatus.accepted))
+                              OutlinedButton(
+                                onPressed: staffList.isEmpty ? null : () => _assignStaffDialog(context, ref, o.id, staffList),
+                                child: const Text('Assign Staff'),
+                              ),
+                            if (o.status != OrderStatus.delivered && o.status != OrderStatus.cancelled)
+                              FilledButton(
+                                onPressed: () async {
+                                  await ref.read(waterRepositoryProvider).updateOrderStatus(o.id, OrderStatus.delivered);
+                                  triggerRefresh(ref);
+                                },
+                                child: const Text('Mark Delivered'),
+                              ),
+                            IconButton(
+                              tooltip: 'Preview Full-Screen Alarm',
+                              icon: const Icon(Icons.alarm),
+                              onPressed: () => context.push('/alarm/${o.id}'),
                             ),
-                          if (o.status == OrderStatus.pending || o.status == OrderStatus.accepted)
-                            OutlinedButton(
-                              onPressed: staffList.isEmpty
-                                  ? null
-                                  : () async {
-                                      await ref.read(waterRepositoryProvider).updateOrderStatus(
-                                            o.id,
-                                            OrderStatus.assigned,
-                                            staffId: staffList.first.id,
-                                          );
-                                      triggerRefresh(ref);
-                                    },
-                              child: Text(staffList.isEmpty ? 'Assign Staff' : 'Assign ${staffList.first.name.split(' ').first}'),
-                            ),
-                          if (o.status != OrderStatus.delivered && o.status != OrderStatus.cancelled)
-                            FilledButton(
-                              onPressed: () async {
-                                await ref.read(waterRepositoryProvider).updateOrderStatus(o.id, OrderStatus.delivered);
-                                triggerRefresh(ref);
-                              },
-                              child: const Text('Mark Delivered'),
-                            ),
-                          IconButton(
-                            tooltip: 'Preview Full-Screen Alarm',
-                            icon: const Icon(Icons.alarm),
-                            onPressed: () => context.push('/alarm/${o.id}'),
-                          ),
-                        ],
-                      ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),
