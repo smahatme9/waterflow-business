@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/services/notification_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../data/models/enums.dart';
@@ -11,7 +12,7 @@ import '../../data/repositories/providers.dart';
 class OrdersScreen extends ConsumerWidget {
   const OrdersScreen({super.key});
 
-  Future<void> _placeOrderDialog(BuildContext context, WidgetRef ref) async {
+  Future<void> _placeOrderDialog(BuildContext context, WidgetRef ref, UserRole role) async {
     final customers = ref.read(customersProvider).valueOrNull ?? [];
     final products = ref.read(productsProvider).valueOrNull ?? [];
     if (customers.isEmpty || products.isEmpty) return;
@@ -29,15 +30,17 @@ class OrdersScreen extends ConsumerWidget {
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              DropdownButtonFormField(
-                value: selectedCustomer,
-                decoration: const InputDecoration(labelText: 'Customer'),
-                items: customers.map((c) => DropdownMenuItem(value: c, child: Text(c.name))).toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => selectedCustomer = v);
-                },
-              ),
-              const SizedBox(height: 8),
+              if (role != UserRole.customer) ...[
+                DropdownButtonFormField(
+                  value: selectedCustomer,
+                  decoration: const InputDecoration(labelText: 'Customer'),
+                  items: customers.map((c) => DropdownMenuItem(value: c, child: Text(c.name))).toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => selectedCustomer = v);
+                  },
+                ),
+                const SizedBox(height: 8),
+              ],
               DropdownButtonFormField(
                 value: selectedProduct,
                 decoration: const InputDecoration(labelText: 'Product'),
@@ -62,6 +65,7 @@ class OrdersScreen extends ConsumerWidget {
 
     if (ok == true) {
       final now = DateTime.now().millisecondsSinceEpoch;
+      final qty = int.tryParse(qtyCtrl.text.trim()) ?? 1;
       final order = OrderModel(
         id: 'ord_$now',
         customerId: selectedCustomer.id,
@@ -69,13 +73,23 @@ class OrdersScreen extends ConsumerWidget {
         customerPhone: selectedCustomer.phone,
         productId: selectedProduct.id,
         productName: selectedProduct.name,
-        quantity: int.tryParse(qtyCtrl.text.trim()) ?? 1,
+        quantity: qty,
         status: OrderStatus.pending,
         scheduledAt: now,
         createdAt: now,
         note: noteCtrl.text.trim(),
       );
       await ref.read(waterRepositoryProvider).saveOrder(order);
+      try {
+        await NotificationService.instance.showOrderAlarm(
+          id: now ~/ 1000,
+          orderId: order.id,
+          title: 'New Order: ${order.customerName}',
+          body: '${order.quantity}x ${order.productName}',
+        );
+      } catch (_) {
+        // Ignore notification errors in tests or when permission is not granted.
+      }
       triggerRefresh(ref);
     }
   }
@@ -105,19 +119,24 @@ class OrdersScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final role = ref.watch(userRoleProvider);
     final ordersAsync = ref.watch(ordersProvider);
+    final customers = ref.watch(customersProvider).valueOrNull ?? [];
     final staffList = ref.watch(staffProvider).valueOrNull ?? [];
+    final currentCustomerId = (role == UserRole.customer && customers.isNotEmpty) ? customers.first.id : null;
 
     return Scaffold(
       appBar: AppBar(title: Text(role == UserRole.customer ? 'My Orders' : 'Orders')),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _placeOrderDialog(context, ref),
+        onPressed: () => _placeOrderDialog(context, ref, role),
         icon: const Icon(Icons.add_shopping_cart),
         label: const Text('New Order'),
       ),
       body: ordersAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Error: $e')),
-        data: (orders) {
+        data: (allOrders) {
+          final orders = currentCustomerId == null
+              ? allOrders
+              : allOrders.where((o) => o.customerId == currentCustomerId).toList();
           if (orders.isEmpty) {
             return const EmptyState(
               icon: Icons.receipt_long_outlined,

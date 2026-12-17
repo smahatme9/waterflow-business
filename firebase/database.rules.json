@@ -23,7 +23,7 @@
     "products": {
       "$vendorId": {
         ".read": "auth != null",
-        ".write": "auth != null && auth.uid == $vendorId"
+        ".write": "auth != null && (auth.uid == $vendorId || root.child('staff').child($vendorId).child(auth.uid).exists())"
       }
     },
     "customers": {
@@ -53,7 +53,10 @@
     "bills": {
       "$vendorId": {
         ".read": "auth != null && (auth.uid == $vendorId || root.child('staff').child($vendorId).child(auth.uid).exists())",
-        ".write": "auth != null && auth.uid == $vendorId"
+        "$billId": {
+          ".read": "auth != null && data.child('customerId').val() == auth.uid",
+          ".write": "auth != null && auth.uid == $vendorId"
+        }
       }
     },
     "expenses": {
@@ -66,6 +69,12 @@
       "$vendorId": {
         ".read": "auth != null && auth.uid == $vendorId",
         ".write": "auth != null && auth.uid == $vendorId"
+      }
+    },
+    "vehicleLoads": {
+      "$vendorId": {
+        ".read": "auth != null && (auth.uid == $vendorId || root.child('staff').child($vendorId).child(auth.uid).exists())",
+        ".write": "auth != null && (auth.uid == $vendorId || root.child('staff').child($vendorId).child(auth.uid).exists())"
       }
     }
   }

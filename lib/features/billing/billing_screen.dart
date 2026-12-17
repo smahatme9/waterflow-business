@@ -5,6 +5,8 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/balance_calculator.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/empty_state.dart';
+import '../../data/models/enums.dart';
 import '../../data/repositories/providers.dart';
 
 class BillingScreen extends ConsumerWidget {
@@ -80,64 +82,123 @@ class BillingScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final role = ref.watch(userRoleProvider);
     final billsAsync = ref.watch(billsProvider);
+    final customers = ref.watch(customersProvider).valueOrNull ?? [];
+    final currentCustomerId = (role == UserRole.customer && customers.isNotEmpty) ? customers.first.id : null;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('PDF Bills & Invoices')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _generateBill(context, ref),
-        icon: const Icon(Icons.picture_as_pdf),
-        label: const Text('Generate Bill'),
-      ),
+      appBar: AppBar(title: Text(role == UserRole.customer ? 'My PDF Bills' : 'PDF Bills & Invoices')),
+      floatingActionButton: role == UserRole.customer
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _generateBill(context, ref),
+              icon: const Icon(Icons.picture_as_pdf),
+              label: const Text('Generate Bill'),
+            ),
       body: billsAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Error: $e')),
-        data: (bills) => ListView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
-          itemCount: bills.length,
-          itemBuilder: (_, i) {
-            final b = bills[i];
-            return Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              child: ListTile(
-                title: Text(b.customerName, style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: Text('${b.periodStart} to ${b.periodEnd} • ${b.status.label}'),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      AppFormatters.currency(b.totalAmount),
-                      style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryBlue),
-                    ),
-                    IconButton(
-                      tooltip: 'Print / Preview PDF',
-                      icon: const Icon(Icons.print_outlined),
-                      onPressed: () async {
-                        final vendor = await ref.read(waterRepositoryProvider).getVendor();
-                        final customers = await ref.read(waterRepositoryProvider).getCustomers();
-                        final cust = customers.where((c) => c.id == b.customerId).firstOrNull;
-                        if (cust == null) return;
-                        final dels = await ref.read(waterRepositoryProvider).getDeliveries(customerId: cust.id);
-                        await Printing.layoutPdf(
-                          onLayout: (_) => ref.read(pdfBillServiceProvider).buildBillBytes(
-                                vendor: vendor,
-                                customer: cust,
-                                bill: b,
-                                deliveries: dels,
-                              ),
-                        );
-                      },
-                    ),
-                    IconButton(
-                      tooltip: 'Share on WhatsApp',
-                      icon: const Icon(Icons.share, color: AppTheme.successGreen),
-                      onPressed: () => _shareOnWhatsApp(context, ref, b.id),
-                    ),
-                  ],
-                ),
-              ),
+        data: (allBills) {
+          final bills = currentCustomerId == null
+              ? allBills
+              : allBills.where((b) => b.customerId == currentCustomerId).toList();
+          if (bills.isEmpty) {
+            return const EmptyState(
+              icon: Icons.picture_as_pdf_outlined,
+              title: 'No bills yet',
+              message: 'Monthly invoices will appear here once generated.',
             );
-          },
-        ),
+          }
+          return ListView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
+            itemCount: bills.length,
+            itemBuilder: (_, i) {
+              final b = bills[i];
+              return Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(b.customerName, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+                                const SizedBox(height: 2),
+                                Text('${b.periodStart} to ${b.periodEnd} • ${b.status.label}', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            AppFormatters.currency(b.totalAmount),
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.primaryBlue),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 4,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (role == UserRole.vendor && b.status != BillStatus.paid)
+                            FilledButton.tonalIcon(
+                              onPressed: () async {
+                                await ref.read(waterRepositoryProvider).saveBill(
+                                      b.copyWith(paidAmount: b.totalAmount, status: BillStatus.paid),
+                                    );
+                                triggerRefresh(ref);
+                              },
+                              icon: const Icon(Icons.check_circle_outline, size: 16),
+                              label: const Text('Mark Paid'),
+                            ),
+                          IconButton(
+                            tooltip: 'Print / Preview PDF',
+                            icon: const Icon(Icons.print_outlined),
+                            onPressed: () async {
+                              final vendor = await ref.read(waterRepositoryProvider).getVendor();
+                              final custList = await ref.read(waterRepositoryProvider).getCustomers();
+                              final cust = custList.where((c) => c.id == b.customerId).firstOrNull;
+                              if (cust == null) return;
+                              final dels = await ref.read(waterRepositoryProvider).getDeliveries(customerId: cust.id);
+                              await Printing.layoutPdf(
+                                onLayout: (_) => ref.read(pdfBillServiceProvider).buildBillBytes(
+                                      vendor: vendor,
+                                      customer: cust,
+                                      bill: b,
+                                      deliveries: dels,
+                                    ),
+                              );
+                            },
+                          ),
+                          IconButton(
+                            tooltip: 'Share on WhatsApp',
+                            icon: const Icon(Icons.share, color: AppTheme.successGreen),
+                            onPressed: () => _shareOnWhatsApp(context, ref, b.id),
+                          ),
+                          if (role == UserRole.vendor)
+                            IconButton(
+                              tooltip: 'Delete Bill',
+                              icon: const Icon(Icons.delete_outline, color: AppTheme.dangerRed),
+                              onPressed: () async {
+                                await ref.read(waterRepositoryProvider).deleteBill(b.id);
+                                triggerRefresh(ref);
+                              },
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
       ),
     );
   }

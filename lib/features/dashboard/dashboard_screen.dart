@@ -125,13 +125,15 @@ class _VendorDashboard extends StatelessWidget {
         const SizedBox(height: 12),
         Text("Today's Overview", style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
-        GridView.count(
-          crossAxisCount: 2,
+        GridView(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            mainAxisExtent: 126,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 8,
+          ),
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          childAspectRatio: 1.35,
-          crossAxisSpacing: 8,
-          mainAxisSpacing: 8,
           children: [
             KpiCard(label: 'Deliveries Today', value: '${todayDeliveries.length}', icon: Icons.local_shipping, color: AppTheme.primaryBlue, onTap: () => context.go('/deliveries')),
             KpiCard(label: 'Jars Delivered', value: '$deliveredCount', icon: Icons.arrow_upward, color: AppTheme.successGreen),
@@ -144,12 +146,15 @@ class _VendorDashboard extends StatelessWidget {
         const SizedBox(height: 20),
         Text('Modules', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
-        GridView.count(
-          crossAxisCount: 4,
+        GridView(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 4,
+            mainAxisExtent: 86,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 8,
+          ),
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 8,
-          mainAxisSpacing: 8,
           children: quickActions.map((a) {
             return Card(
               child: InkWell(
@@ -200,13 +205,15 @@ class _StaffDashboard extends StatelessWidget {
       children: [
         Text("My Route Today", style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
-        GridView.count(
-          crossAxisCount: 2,
+        GridView(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            mainAxisExtent: 126,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 8,
+          ),
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          childAspectRatio: 1.35,
-          crossAxisSpacing: 8,
-          mainAxisSpacing: 8,
           children: [
             KpiCard(label: 'Trips Today', value: '${todayDeliveries.length}', icon: Icons.local_shipping, color: AppTheme.primaryBlue, onTap: () => context.go('/deliveries')),
             KpiCard(label: 'Jars Delivered', value: '$deliveredCount', icon: Icons.arrow_upward, color: AppTheme.successGreen),
@@ -217,12 +224,15 @@ class _StaffDashboard extends StatelessWidget {
         const SizedBox(height: 20),
         Text('Field Tools', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
-        GridView.count(
-          crossAxisCount: 3,
+        GridView(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            mainAxisExtent: 96,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 8,
+          ),
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 8,
-          mainAxisSpacing: 8,
           children: actions.map((a) {
             return Card(
               child: InkWell(
@@ -286,13 +296,15 @@ class _CustomerDashboard extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 12),
-        GridView.count(
-          crossAxisCount: 2,
+        GridView(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            mainAxisExtent: 126,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 8,
+          ),
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          childAspectRatio: 1.35,
-          crossAxisSpacing: 8,
-          mainAxisSpacing: 8,
           children: [
             KpiCard(label: 'My Jars in Use', value: '$jarsInUse', icon: Icons.water_drop, color: AppTheme.primaryBlue),
             KpiCard(label: 'My Due Amount', value: AppFormatters.currency(dueAmount), icon: Icons.currency_rupee, color: dueAmount > 0 ? AppTheme.dangerRed : AppTheme.successGreen),

@@ -27,6 +27,25 @@ class BillModel {
 
   double get balanceDue => (totalAmount - paidAmount).clamp(0.0, double.infinity);
 
+  BillModel copyWith({
+    double? paidAmount,
+    String? pdfStorageUrl,
+    BillStatus? status,
+  }) {
+    return BillModel(
+      id: id,
+      customerId: customerId,
+      customerName: customerName,
+      periodStart: periodStart,
+      periodEnd: periodEnd,
+      totalAmount: totalAmount,
+      paidAmount: paidAmount ?? this.paidAmount,
+      pdfStorageUrl: pdfStorageUrl ?? this.pdfStorageUrl,
+      status: status ?? this.status,
+      createdAt: createdAt,
+    );
+  }
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'customerId': customerId,

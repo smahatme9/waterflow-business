@@ -54,18 +54,24 @@ class InventoryScreen extends ConsumerWidget {
     );
     if (ok == true) {
       final qty = int.tryParse(qtyCtrl.text.trim()) ?? 0;
-      await ref.read(waterRepositoryProvider).saveVehicleLoad(
-            VehicleLoadModel(
-              id: 'vl_${DateTime.now().millisecondsSinceEpoch}',
-              staffId: member.id,
-              staffName: member.name,
-              productId: prod.id,
-              productName: prod.name,
-              quantity: qty,
-              isLoad: isLoad,
-              timestamp: DateTime.now().millisecondsSinceEpoch,
-            ),
-          );
+      if (qty <= 0) return;
+      final repo = ref.read(waterRepositoryProvider);
+      await repo.saveVehicleLoad(
+        VehicleLoadModel(
+          id: 'vl_${DateTime.now().millisecondsSinceEpoch}',
+          staffId: member.id,
+          staffName: member.name,
+          productId: prod.id,
+          productName: prod.name,
+          quantity: qty,
+          isLoad: isLoad,
+          timestamp: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+      final delta = isLoad ? qty : -qty;
+      final maxInUse = (prod.stockTotal - prod.stockDamaged).clamp(0, prod.stockTotal);
+      final nextInUse = (prod.stockInUse + delta).clamp(0, maxInUse);
+      await repo.saveProduct(prod.copyWith(stockInUse: nextInUse));
       triggerRefresh(ref);
     }
   }

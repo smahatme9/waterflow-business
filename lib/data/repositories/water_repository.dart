@@ -42,6 +42,7 @@ abstract class WaterRepository {
 
   Future<List<BillModel>> getBills();
   Future<void> saveBill(BillModel bill);
+  Future<void> deleteBill(String billId);
 
   Future<List<ExpenseModel>> getExpenses();
   Future<void> saveExpense(ExpenseModel expense);
@@ -49,6 +50,7 @@ abstract class WaterRepository {
 
   Future<List<MaintenanceModel>> getMaintenanceLogs();
   Future<void> saveMaintenance(MaintenanceModel log);
+  Future<void> deleteMaintenance(String logId);
 
   Future<List<VehicleLoadModel>> getVehicleLoads();
   Future<void> saveVehicleLoad(VehicleLoadModel load);

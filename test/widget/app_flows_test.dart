@@ -4,9 +4,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:waterflow_business/data/models/enums.dart';
 import 'package:waterflow_business/data/repositories/providers.dart';
 import 'package:waterflow_business/features/auth/auth_screen.dart';
+import 'package:waterflow_business/features/billing/billing_screen.dart';
 import 'package:waterflow_business/features/customers/customer_form_screen.dart';
 import 'package:waterflow_business/features/dashboard/dashboard_screen.dart';
 import 'package:waterflow_business/features/onboarding/onboarding_screen.dart';
+import 'package:waterflow_business/features/orders/orders_screen.dart';
+
+void _setPhoneViewport(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1080, 2400);
+  tester.view.devicePixelRatio = 2.625;
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+}
 
 void main() {
   testWidgets('Onboarding renders first slide title', (tester) async {
@@ -28,6 +39,7 @@ void main() {
   });
 
   testWidgets('Vendor dashboard shows full KPIs and admin modules', (tester) async {
+    _setPhoneViewport(tester);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [userRoleProvider.overrideWith((_) => UserRole.vendor)],
@@ -41,6 +53,7 @@ void main() {
   });
 
   testWidgets('Staff dashboard hides admin modules and shows field tools', (tester) async {
+    _setPhoneViewport(tester);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [userRoleProvider.overrideWith((_) => UserRole.staff)],
@@ -55,6 +68,7 @@ void main() {
   });
 
   testWidgets('Customer dashboard shows only personal account widgets', (tester) async {
+    _setPhoneViewport(tester);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [userRoleProvider.overrideWith((_) => UserRole.customer)],
@@ -66,6 +80,34 @@ void main() {
     expect(find.text('Place New Water Order'), findsOneWidget);
     expect(find.text('Accounting'), findsNothing);
     expect(find.text('Total Market Due'), findsNothing);
+  });
+
+  testWidgets('Customer Orders screen hides vendor actions', (tester) async {
+    _setPhoneViewport(tester);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [userRoleProvider.overrideWith((_) => UserRole.customer)],
+        child: const MaterialApp(home: OrdersScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('My Orders'), findsOneWidget);
+    expect(find.text('Assign Staff'), findsNothing);
+    expect(find.text('Accept'), findsNothing);
+  });
+
+  testWidgets('Customer Billing screen hides Generate Bill and Mark Paid', (tester) async {
+    _setPhoneViewport(tester);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [userRoleProvider.overrideWith((_) => UserRole.customer)],
+        child: const MaterialApp(home: BillingScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('My PDF Bills'), findsOneWidget);
+    expect(find.text('Generate Bill'), findsNothing);
+    expect(find.text('Mark Paid'), findsNothing);
   });
 
   testWidgets('CustomerFormScreen validates required fields', (tester) async {

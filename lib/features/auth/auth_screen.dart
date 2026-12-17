@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
+import '../../data/demo_data/seed_data.dart';
 import '../../data/models/enums.dart';
 import '../../data/repositories/providers.dart';
 
@@ -34,7 +35,16 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     await prefs.setBool(AppConstants.prefDemoMode, demoMode);
     await prefs.setString(AppConstants.prefLastRole, ref.read(userRoleProvider).key);
     ref.read(demoModeProvider.notifier).state = demoMode;
+    if (demoMode) {
+      ref.read(activeVendorIdProvider.notifier).state = SeedData.demoVendorId;
+    } else {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        ref.read(activeVendorIdProvider.notifier).state = user.uid;
+      }
+    }
     ref.read(isAuthenticatedProvider.notifier).state = true;
+    triggerRefresh(ref);
     if (mounted) context.go('/dashboard');
   }
 

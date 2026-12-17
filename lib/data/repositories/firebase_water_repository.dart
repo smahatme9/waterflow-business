@@ -222,6 +222,9 @@ class FirebaseWaterRepository implements WaterRepository {
       _node('bills').child(bill.id).set(bill.toJson());
 
   @override
+  Future<void> deleteBill(String billId) => _node('bills').child(billId).remove();
+
+  @override
   Future<List<ExpenseModel>> getExpenses() async {
     final snap = await _node('expenses').get();
     if (!snap.exists || snap.value is! Map) return [];
@@ -255,6 +258,9 @@ class FirebaseWaterRepository implements WaterRepository {
   @override
   Future<void> saveMaintenance(MaintenanceModel log) =>
       _node('maintenance').child(log.id).set(log.toJson());
+
+  @override
+  Future<void> deleteMaintenance(String logId) => _node('maintenance').child(logId).remove();
 
   @override
   Future<List<VehicleLoadModel>> getVehicleLoads() async {

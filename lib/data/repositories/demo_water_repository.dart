@@ -189,6 +189,9 @@ class DemoWaterRepository implements WaterRepository {
   }
 
   @override
+  Future<void> deleteBill(String billId) async => _bills.removeWhere((b) => b.id == billId);
+
+  @override
   Future<List<ExpenseModel>> getExpenses() async {
     final sorted = List<ExpenseModel>.from(_expenses)..sort((a, b) => b.dateMs.compareTo(a.dateMs));
     return sorted;
@@ -222,6 +225,9 @@ class DemoWaterRepository implements WaterRepository {
       _maintenance.add(log);
     }
   }
+
+  @override
+  Future<void> deleteMaintenance(String logId) async => _maintenance.removeWhere((m) => m.id == logId);
 
   @override
   Future<List<VehicleLoadModel>> getVehicleLoads() async {

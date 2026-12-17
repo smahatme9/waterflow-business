@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/enums.dart';
 import '../../data/models/maintenance_model.dart';
@@ -69,7 +70,7 @@ class MaintenanceScreen extends ConsumerWidget {
         label: const Text('Add Log'),
       ),
       body: ListView.builder(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
         itemCount: logs.length,
         itemBuilder: (_, i) {
           final m = logs[i];
@@ -79,7 +80,20 @@ class MaintenanceScreen extends ConsumerWidget {
               leading: Icon(m.category == MaintenanceCategory.plant ? Icons.factory : Icons.directions_car),
               title: Text(m.description, style: const TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text('${m.category.label} • ${AppFormatters.displayDate(DateTime.fromMillisecondsSinceEpoch(m.dateMs))}'),
-              trailing: Text(AppFormatters.currency(m.cost), style: const TextStyle(fontWeight: FontWeight.bold)),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(AppFormatters.currency(m.cost), style: const TextStyle(fontWeight: FontWeight.bold)),
+                  IconButton(
+                    tooltip: 'Delete Log',
+                    icon: const Icon(Icons.delete_outline, color: AppTheme.dangerRed, size: 20),
+                    onPressed: () async {
+                      await ref.read(waterRepositoryProvider).deleteMaintenance(m.id);
+                      triggerRefresh(ref);
+                    },
+                  ),
+                ],
+              ),
             ),
           );
         },
