@@ -39,9 +39,12 @@ void main() {
     await tester.pumpWidget(
       const ProviderScope(child: MaterialApp(home: CustomerFormScreen())),
     );
-    await tester.pump();
-    await tester.tap(find.text('Save Customer'));
-    await tester.pump();
+    await tester.pumpAndSettle();
+    final saveBtn = find.text('Save Customer');
+    await tester.scrollUntilVisible(saveBtn, 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(saveBtn);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Name is required'), -200, scrollable: find.byType(Scrollable).first);
     expect(find.text('Name is required'), findsOneWidget);
     expect(find.text('Enter a valid phone number'), findsOneWidget);
     expect(find.text('Address is required'), findsOneWidget);
