@@ -46,6 +46,8 @@ class VendorModel {
 
   bool get isSubscriptionValid => isActive && !isExpired;
 
+  bool isSubscriptionActiveAt(int nowMs) => isActive && (expiresAt <= 0 || nowMs <= expiresAt);
+
   int get daysRemaining {
     if (expiresAt <= 0) return 0;
     final diffMs = expiresAt - DateTime.now().millisecondsSinceEpoch;

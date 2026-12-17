@@ -27,6 +27,7 @@ final userRoleProvider = StateProvider<UserRole>((ref) => UserRole.vendor);
 final activeVendorIdProvider = StateProvider<String>((ref) => SeedData.demoVendorId);
 final currentRefIdProvider = StateProvider<String>((ref) => '');
 final plantCodeProvider = StateProvider<String>((ref) => '');
+final activePlantCodeProvider = plantCodeProvider;
 final subscriptionActiveProvider = StateProvider<bool>((ref) => true);
 final subscriptionExpiresAtProvider = StateProvider<int>((ref) => 0);
 final isAuthenticatedProvider = StateProvider<bool>((ref) => false);

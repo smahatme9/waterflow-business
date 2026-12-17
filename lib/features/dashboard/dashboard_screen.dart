@@ -63,7 +63,7 @@ class DashboardScreen extends ConsumerWidget {
               todayDeliveries: todayDeliveries,
               orders: orders,
             ),
-          UserRole.vendor => _VendorDashboard(
+          UserRole.admin || UserRole.vendor => _VendorDashboard(
               customers: customers,
               todayDeliveries: todayDeliveries,
               orders: orders,
