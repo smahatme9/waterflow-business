@@ -26,6 +26,7 @@ class _QrScreenState extends ConsumerState<QrScreen> {
       showModalBottomSheet(
         context: context,
         isScrollControlled: true,
+        useSafeArea: true,
         builder: (_) => QuickDeliverySheet(customer: match),
       ).whenComplete(() => _handled = false);
     } else {

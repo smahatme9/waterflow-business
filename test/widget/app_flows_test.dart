@@ -1,15 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waterflow_business/data/models/customer_model.dart';
 import 'package:waterflow_business/data/models/enums.dart';
 import 'package:waterflow_business/data/repositories/providers.dart';
+import 'package:waterflow_business/features/admin/admin_screen.dart';
 import 'package:waterflow_business/features/auth/auth_screen.dart';
 import 'package:waterflow_business/features/billing/billing_screen.dart';
 import 'package:waterflow_business/features/customers/customer_form_screen.dart';
 import 'package:waterflow_business/features/customers/monthly_card_screen.dart';
 import 'package:waterflow_business/features/dashboard/dashboard_screen.dart';
+import 'package:waterflow_business/features/deliveries/quick_delivery_sheet.dart';
 import 'package:waterflow_business/features/onboarding/onboarding_screen.dart';
 import 'package:waterflow_business/features/orders/orders_screen.dart';
+import 'package:waterflow_business/features/subscription/access_paused_screen.dart';
+import 'package:waterflow_business/features/subscription/plan_expired_screen.dart';
 
 void _setPhoneViewport(WidgetTester tester) {
   tester.view.physicalSize = const Size(1080, 2400);
@@ -29,18 +34,96 @@ void main() {
     expect(find.text('Next'), findsOneWidget);
   });
 
-  testWidgets('Auth screen displays role selector, email login, and hides demo mode', (tester) async {
+  testWidgets('Auth screen displays clean 2-tab layout with no demo mode or manual role switcher', (tester) async {
     _setPhoneViewport(tester);
     await tester.pumpWidget(
       const ProviderScope(child: MaterialApp(home: AuthScreen())),
     );
     expect(find.text('Local Demo Mode'), findsNothing);
-    expect(find.text('Vendor'), findsOneWidget);
-    expect(find.text('Staff'), findsOneWidget);
-    expect(find.text('Customer'), findsOneWidget);
-    expect(find.text('Sign In'), findsOneWidget);
+    expect(find.text('Staff / Customer'), findsOneWidget);
+    expect(find.text('Plant Owner (Vendor)'), findsOneWidget);
+    // Default tab is Staff / Customer
+    expect(find.text('10-Digit Mobile Number'), findsOneWidget);
+    expect(find.text('4-Digit PIN'), findsOneWidget);
+    expect(find.text('Plant Code (Optional)'), findsOneWidget);
+
+    // Switch to Plant Owner tab
+    await tester.tap(find.text('Plant Owner (Vendor)'));
+    await tester.pumpAndSettle();
     expect(find.text('Email Address'), findsOneWidget);
     expect(find.text('Password'), findsOneWidget);
+    expect(find.text('New Plant? Start 1-Month Free Trial'), findsOneWidget);
+  });
+
+  testWidgets('PlanExpiredScreen renders renewal plans and UPI/WhatsApp buttons', (tester) async {
+    _setPhoneViewport(tester);
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: PlanExpiredScreen())),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('4 Months Plan'), findsOneWidget);
+    expect(find.text('₹999'), findsOneWidget);
+    expect(find.text('12 Months Plan'), findsOneWidget);
+    expect(find.text('₹1,999'), findsOneWidget);
+    expect(find.text('Send Screenshot Proof on WhatsApp'), findsOneWidget);
+  });
+
+  testWidgets('AccessPausedScreen shows Service Paused for customer and Access Paused for staff', (tester) async {
+    _setPhoneViewport(tester);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [userRoleProvider.overrideWith((_) => UserRole.customer)],
+        child: const MaterialApp(home: AccessPausedScreen()),
+      ),
+    );
+    expect(find.text('Service Paused'), findsWidgets);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [userRoleProvider.overrideWith((_) => UserRole.staff)],
+        child: const MaterialApp(home: AccessPausedScreen()),
+      ),
+    );
+    expect(find.text('Access Paused'), findsWidgets);
+  });
+
+  testWidgets('AdminScreen renders KPIs, App Config, and filter chips', (tester) async {
+    _setPhoneViewport(tester);
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: AdminScreen())),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Master Admin Panel'), findsOneWidget);
+    expect(find.text('Total Vendors'), findsOneWidget);
+    expect(find.text('App Config'), findsOneWidget);
+    expect(find.text('All'), findsOneWidget);
+    expect(find.text('Expired'), findsOneWidget);
+  });
+
+  testWidgets('QuickDeliverySheet defaults to Credit, ₹0 paid, custom rate editable, and uses SafeArea', (tester) async {
+    _setPhoneViewport(tester);
+    const customer = CustomerModel(
+      id: 'cust_test',
+      name: 'Rate Test Customer',
+      phone: '9999999999',
+      address: 'Main Road',
+      qrCodeId: 'WF-test',
+      customRates: {'jar_20l': 20},
+    );
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(body: QuickDeliverySheet(customer: customer)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SafeArea), findsWidgets);
+    expect(find.text('Rate (₹)'), findsOneWidget);
+    expect(find.text('20'), findsOneWidget);
+    expect(find.text('Amount Paid (optional, default ₹0)'), findsOneWidget);
+    expect(find.text('0'), findsOneWidget);
+    expect(find.text('Save Entry'), findsOneWidget);
   });
 
   testWidgets('Vendor dashboard shows full KPIs and admin modules', (tester) async {

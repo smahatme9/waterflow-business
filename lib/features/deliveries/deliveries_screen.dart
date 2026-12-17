@@ -35,6 +35,7 @@ class DeliveriesScreen extends ConsumerWidget {
       showModalBottomSheet(
         context: context,
         isScrollControlled: true,
+        useSafeArea: true,
         builder: (_) => QuickDeliverySheet(customer: chosen),
       );
     }

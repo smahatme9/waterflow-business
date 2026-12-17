@@ -13,6 +13,9 @@ class CustomerModel {
   final bool isActive;
   final Map<String, int> jarBalances;
   final Map<String, double> customRates;
+  final String pin;
+  final bool loginEnabled;
+  final String authUid;
 
   const CustomerModel({
     required this.id,
@@ -29,6 +32,9 @@ class CustomerModel {
     this.isActive = true,
     this.jarBalances = const {},
     this.customRates = const {},
+    this.pin = '',
+    this.loginEnabled = true,
+    this.authUid = '',
   });
 
   int get totalJarsInUse => jarBalances.values.fold(0, (sum, v) => sum + v);
@@ -47,6 +53,9 @@ class CustomerModel {
     bool? isActive,
     Map<String, int>? jarBalances,
     Map<String, double>? customRates,
+    String? pin,
+    bool? loginEnabled,
+    String? authUid,
   }) {
     return CustomerModel(
       id: id,
@@ -63,6 +72,9 @@ class CustomerModel {
       isActive: isActive ?? this.isActive,
       jarBalances: jarBalances ?? this.jarBalances,
       customRates: customRates ?? this.customRates,
+      pin: pin ?? this.pin,
+      loginEnabled: loginEnabled ?? this.loginEnabled,
+      authUid: authUid ?? this.authUid,
     );
   }
 
@@ -81,6 +93,9 @@ class CustomerModel {
         'isActive': isActive,
         'jarBalances': jarBalances,
         'customRates': customRates,
+        'pin': pin,
+        'loginEnabled': loginEnabled,
+        'authUid': authUid,
       };
 
   factory CustomerModel.fromJson(String id, Map<dynamic, dynamic> json) {
@@ -101,6 +116,9 @@ class CustomerModel {
       isActive: (json['isActive'] as bool?) ?? true,
       jarBalances: rawBalances.map((k, v) => MapEntry(k.toString(), (v as num).toInt())),
       customRates: rawRates.map((k, v) => MapEntry(k.toString(), (v as num).toDouble())),
+      pin: (json['pin'] ?? '').toString(),
+      loginEnabled: (json['loginEnabled'] as bool?) ?? true,
+      authUid: (json['authUid'] ?? '').toString(),
     );
   }
 }

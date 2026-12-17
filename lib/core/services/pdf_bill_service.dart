@@ -10,6 +10,24 @@ import '../../data/models/vendor_model.dart';
 import '../utils/formatters.dart';
 
 class PdfBillService {
+  /// Formats a delivery row's date and time cleanly (e.g. "17 Dec, 04:10 PM").
+  static String formatDeliveryDateTime(DeliveryModel delivery) {
+    if (delivery.timestamp > 0) {
+      return AppFormatters.displayDateTime(
+        DateTime.fromMillisecondsSinceEpoch(delivery.timestamp),
+      );
+    }
+    return delivery.dateKey;
+  }
+
+  /// Formats the invoice generated timestamp (e.g. "17 Dec, 04:10 PM").
+  static String formatInvoiceGeneratedAt(int createdAtMs) {
+    final dt = createdAtMs > 0
+        ? DateTime.fromMillisecondsSinceEpoch(createdAtMs)
+        : DateTime.now();
+    return AppFormatters.displayDateTime(dt);
+  }
+
   Future<pw.Font?> _tryLoadDevanagariFont() async {
     try {
       final data = await rootBundle.load('assets/fonts/NotoSansDevanagari-Regular.ttf');
@@ -38,6 +56,13 @@ class PdfBillService {
       note: 'Bill ${bill.id}',
     );
 
+    final locationLine = [
+      if (vendor.city.isNotEmpty) vendor.city,
+      if (vendor.state.isNotEmpty) vendor.state,
+    ].join(', ');
+    final phoneText = vendor.phone.trim().isNotEmpty ? 'Ph: ${vendor.phone.trim()}' : 'Ph: Not set';
+    final generatedText = formatInvoiceGeneratedAt(bill.createdAt);
+
     doc.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
@@ -45,16 +70,17 @@ class PdfBillService {
         build: (context) => [
           pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
               pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Text(
-                    vendor.businessName,
+                    vendor.businessName.isNotEmpty ? vendor.businessName : 'WaterFlow Business',
                     style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold),
                   ),
-                  pw.Text(vendor.address),
-                  pw.Text('${vendor.city}, ${vendor.state} | Ph: ${vendor.phone}'),
+                  if (vendor.address.trim().isNotEmpty) pw.Text(vendor.address.trim()),
+                  pw.Text('${locationLine.isNotEmpty ? '$locationLine | ' : ''}$phoneText'),
                 ],
               ),
               pw.Column(
@@ -63,6 +89,7 @@ class PdfBillService {
                   pw.Text('INVOICE', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
                   pw.Text('ID: ${bill.id}'),
                   pw.Text('${bill.periodStart} to ${bill.periodEnd}'),
+                  pw.Text('Generated: $generatedText', style: const pw.TextStyle(fontSize: 9)),
                 ],
               ),
             ],
@@ -74,12 +101,12 @@ class PdfBillService {
           pw.Text('Phone: ${customer.phone}'),
           pw.SizedBox(height: 16),
           pw.TableHelper.fromTextArray(
-            headers: const ['Date', 'Item', 'Delivered', 'Returned', 'Rate', 'Amount'],
+            headers: const ['Date & Time', 'Item', 'Delivered', 'Returned', 'Rate', 'Amount'],
             data: [
               for (final d in deliveries)
                 for (final i in d.items)
                   [
-                    d.dateKey,
+                    formatDeliveryDateTime(d),
                     i.productName,
                     '${i.delivered}',
                     '${i.emptyReturned}',
@@ -107,7 +134,8 @@ class PdfBillService {
                     width: 90,
                     height: 90,
                   ),
-                  pw.Text(vendor.upiId, style: const pw.TextStyle(fontSize: 9)),
+                  if (vendor.upiId.trim().isNotEmpty)
+                    pw.Text(vendor.upiId.trim(), style: const pw.TextStyle(fontSize: 9)),
                 ],
               ),
               pw.Column(

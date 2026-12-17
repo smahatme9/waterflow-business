@@ -5,6 +5,7 @@ import '../../core/services/csv_export_service.dart';
 import '../../core/services/payment_service.dart';
 import '../../core/services/pdf_bill_service.dart';
 import '../demo_data/seed_data.dart';
+import '../models/app_config_model.dart';
 import '../models/bill_model.dart';
 import '../models/customer_model.dart';
 import '../models/delivery_model.dart';
@@ -19,15 +20,40 @@ import '../models/vehicle_load_model.dart';
 import '../models/vendor_model.dart';
 import 'demo_water_repository.dart';
 import 'firebase_water_repository.dart';
+import 'saas_service.dart';
 import 'water_repository.dart';
 
+/// Defaults to `true` only for offline widget/unit tests.
+/// Production `main.dart` ALWAYS overrides this to `false`.
 final demoModeProvider = StateProvider<bool>((ref) => true);
 final userRoleProvider = StateProvider<UserRole>((ref) => UserRole.vendor);
 final activeVendorIdProvider = StateProvider<String>((ref) => SeedData.demoVendorId);
+final activeRefIdProvider = StateProvider<String>((ref) => '');
+final activePlantCodeProvider = StateProvider<String>((ref) => '');
 final isAuthenticatedProvider = StateProvider<bool>((ref) => false);
 final onboardingDoneProvider = StateProvider<bool>((ref) => false);
 
+/// `'active' | 'expired' | 'paused' | 'service_paused'`
+final accessStatusProvider = StateProvider<String>((ref) => 'active');
+final accessReasonProvider = StateProvider<String>((ref) => '');
+
 final dataRefreshProvider = StateProvider<int>((ref) => 0);
+
+final saasServiceProvider = Provider<SaasService>((_) => SaasService());
+
+final appConfigProvider = FutureProvider<AppConfigModel>((ref) {
+  final isDemo = ref.watch(demoModeProvider);
+  if (isDemo) {
+    return const AppConfigModel(
+      upiId: 'waterflow@upi',
+      supportWhatsApp: '919999999999',
+      minVersionCode: 1,
+      maintenanceMode: false,
+    );
+  }
+  ref.watch(dataRefreshProvider);
+  return ref.watch(saasServiceProvider).fetchAppConfig();
+});
 
 final waterRepositoryProvider = Provider<WaterRepository>((ref) {
   final isDemo = ref.watch(demoModeProvider);
