@@ -26,17 +26,17 @@ Future<void> main() async {
     // Handle initialization failure gracefully if config is missing.
   }
 
-  // Restore cached session immediately so reopening works even offline.
-  final cachedRoleKey = prefs.getString(AppConstants.prefLastRole);
-  final cachedVendorId = prefs.getString(AppConstants.prefVendorId);
-  final cachedRefId = prefs.getString(AppConstants.prefLastRefId) ?? '';
-  final cachedPlantCode = prefs.getString(AppConstants.prefPlantCode) ?? '';
-
+  // Restore cached session immediately so reopening works offline without re-login.
   final isAuthed = currentUser != null;
-  final restoredRole = isAuthed ? UserRole.fromKey(cachedRoleKey) : UserRole.vendor;
-  final restoredVendorId = isAuthed
-      ? ((cachedVendorId != null && cachedVendorId.isNotEmpty) ? cachedVendorId : currentUser.uid)
-      : '';
+  final cachedRole = UserRole.fromKey(prefs.getString(AppConstants.prefLastRole));
+  final cachedVendorId = prefs.getString(AppConstants.prefVendorId) ?? (currentUser?.uid ?? '');
+  final cachedRefId = prefs.getString(AppConstants.prefRefId) ?? '';
+  final cachedPlantCode = prefs.getString(AppConstants.prefPlantCode) ?? '';
+  final cachedSubExpiresAt = prefs.getInt(AppConstants.prefSubExpiresAt) ?? 0;
+  final cachedSubActiveFlag = prefs.getBool(AppConstants.prefSubActive) ?? true;
+  final now = DateTime.now().millisecondsSinceEpoch;
+  final cachedSubValid = cachedRole == UserRole.admin ||
+      (cachedSubActiveFlag && (cachedSubExpiresAt <= 0 || cachedSubExpiresAt > now));
 
   try {
     await NotificationService.instance.initialize();
@@ -44,49 +44,20 @@ Future<void> main() async {
     // Ignore on unsupported test/desktop platforms.
   }
 
-  final container = ProviderContainer(
-    overrides: [
-      onboardingDoneProvider.overrideWith((_) => onboardingDone),
-      demoModeProvider.overrideWith((_) => false),
-      isAuthenticatedProvider.overrideWith((_) => isAuthed),
-      userRoleProvider.overrideWith((_) => restoredRole),
-      activeVendorIdProvider.overrideWith((_) => restoredVendorId),
-      activeRefIdProvider.overrideWith((_) => isAuthed ? cachedRefId : ''),
-      activePlantCodeProvider.overrideWith((_) => isAuthed ? cachedPlantCode : ''),
-    ],
-  );
-
   runApp(
-    UncontrolledProviderScope(
-      container: container,
+    ProviderScope(
+      overrides: [
+        onboardingDoneProvider.overrideWith((_) => onboardingDone),
+        demoModeProvider.overrideWith((_) => false),
+        isAuthenticatedProvider.overrideWith((_) => isAuthed),
+        userRoleProvider.overrideWith((_) => isAuthed ? cachedRole : UserRole.vendor),
+        activeVendorIdProvider.overrideWith((_) => cachedVendorId),
+        currentRefIdProvider.overrideWith((_) => cachedRefId),
+        plantCodeProvider.overrideWith((_) => cachedPlantCode),
+        subscriptionExpiresAtProvider.overrideWith((_) => cachedSubExpiresAt),
+        subscriptionActiveProvider.overrideWith((_) => cachedSubValid),
+      ],
       child: const WaterFlowApp(),
     ),
   );
-
-  // Verify fresh role, admin flag, and vendor subscription status in the background.
-  if (currentUser != null) {
-    final uid = currentUser.uid;
-    Future<void>.microtask(() async {
-      try {
-        final result = await container.read(saasServiceProvider).resolveUserAccess(uid);
-        container.read(userRoleProvider.notifier).state = result.role;
-        if (result.vendorId.isNotEmpty) {
-          container.read(activeVendorIdProvider.notifier).state = result.vendorId;
-          await prefs.setString(AppConstants.prefVendorId, result.vendorId);
-        }
-        container.read(activeRefIdProvider.notifier).state = result.refId;
-        container.read(accessStatusProvider.notifier).state = result.statusKey;
-        container.read(accessReasonProvider.notifier).state = result.reason;
-        if (result.vendor != null && result.vendor!.plantCode.isNotEmpty) {
-          container.read(activePlantCodeProvider.notifier).state = result.vendor!.plantCode;
-          await prefs.setString(AppConstants.prefPlantCode, result.vendor!.plantCode);
-        }
-        await prefs.setString(AppConstants.prefLastRole, result.role.key);
-        await prefs.setString(AppConstants.prefLastRefId, result.refId);
-        await prefs.setString(AppConstants.prefAuthUid, uid);
-      } catch (_) {
-        // Keep cached offline session intact if network is unreachable.
-      }
-    });
-  }
 }

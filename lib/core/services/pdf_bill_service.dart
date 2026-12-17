@@ -10,24 +10,6 @@ import '../../data/models/vendor_model.dart';
 import '../utils/formatters.dart';
 
 class PdfBillService {
-  /// Formats a delivery row's date and time cleanly (e.g. "17 Dec, 04:10 PM").
-  static String formatDeliveryDateTime(DeliveryModel delivery) {
-    if (delivery.timestamp > 0) {
-      return AppFormatters.displayDateTime(
-        DateTime.fromMillisecondsSinceEpoch(delivery.timestamp),
-      );
-    }
-    return delivery.dateKey;
-  }
-
-  /// Formats the invoice generated timestamp (e.g. "17 Dec, 04:10 PM").
-  static String formatInvoiceGeneratedAt(int createdAtMs) {
-    final dt = createdAtMs > 0
-        ? DateTime.fromMillisecondsSinceEpoch(createdAtMs)
-        : DateTime.now();
-    return AppFormatters.displayDateTime(dt);
-  }
-
   Future<pw.Font?> _tryLoadDevanagariFont() async {
     try {
       final data = await rootBundle.load('assets/fonts/NotoSansDevanagari-Regular.ttf');
@@ -48,6 +30,7 @@ class PdfBillService {
         ? pw.ThemeData.withFont(base: font, bold: font)
         : pw.ThemeData.base();
     final doc = pw.Document(theme: theme);
+    final generatedAt = AppFormatters.displayDateTime(DateTime.now());
 
     final upiData = AppFormatters.buildUpiUri(
       upiId: vendor.upiId.isEmpty ? 'waterflow@upi' : vendor.upiId,
@@ -55,13 +38,6 @@ class PdfBillService {
       amount: bill.balanceDue > 0 ? bill.balanceDue : bill.totalAmount,
       note: 'Bill ${bill.id}',
     );
-
-    final locationLine = [
-      if (vendor.city.isNotEmpty) vendor.city,
-      if (vendor.state.isNotEmpty) vendor.state,
-    ].join(', ');
-    final phoneText = vendor.phone.trim().isNotEmpty ? 'Ph: ${vendor.phone.trim()}' : 'Ph: Not set';
-    final generatedText = formatInvoiceGeneratedAt(bill.createdAt);
 
     doc.addPage(
       pw.MultiPage(
@@ -79,17 +55,19 @@ class PdfBillService {
                     vendor.businessName.isNotEmpty ? vendor.businessName : 'WaterFlow Business',
                     style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold),
                   ),
-                  if (vendor.address.trim().isNotEmpty) pw.Text(vendor.address.trim()),
-                  pw.Text('${locationLine.isNotEmpty ? '$locationLine | ' : ''}$phoneText'),
+                  if (vendor.address.isNotEmpty) pw.Text(vendor.address),
+                  pw.Text(
+                    '${vendor.city}, ${vendor.state}${vendor.phone.isNotEmpty ? ' | Ph: ${vendor.phone}' : ''}',
+                  ),
                 ],
               ),
               pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.end,
                 children: [
                   pw.Text('INVOICE', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
-                  pw.Text('ID: ${bill.id}'),
-                  pw.Text('${bill.periodStart} to ${bill.periodEnd}'),
-                  pw.Text('Generated: $generatedText', style: const pw.TextStyle(fontSize: 9)),
+                  pw.Text('ID: ${bill.id}', style: const pw.TextStyle(fontSize: 10)),
+                  pw.Text('${bill.periodStart} to ${bill.periodEnd}', style: const pw.TextStyle(fontSize: 10)),
+                  pw.Text('Generated: $generatedAt', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
                 ],
               ),
             ],
@@ -106,7 +84,9 @@ class PdfBillService {
               for (final d in deliveries)
                 for (final i in d.items)
                   [
-                    formatDeliveryDateTime(d),
+                    d.timestamp > 0
+                        ? AppFormatters.displayDateTime(DateTime.fromMillisecondsSinceEpoch(d.timestamp))
+                        : d.dateKey,
                     i.productName,
                     '${i.delivered}',
                     '${i.emptyReturned}',
@@ -134,8 +114,8 @@ class PdfBillService {
                     width: 90,
                     height: 90,
                   ),
-                  if (vendor.upiId.trim().isNotEmpty)
-                    pw.Text(vendor.upiId.trim(), style: const pw.TextStyle(fontSize: 9)),
+                  if (vendor.upiId.isNotEmpty)
+                    pw.Text(vendor.upiId, style: const pw.TextStyle(fontSize: 9)),
                 ],
               ),
               pw.Column(

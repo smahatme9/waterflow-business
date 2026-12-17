@@ -3,7 +3,7 @@ import 'package:go_router/go_router.dart';
 import '../../data/models/enums.dart';
 import '../../data/repositories/providers.dart';
 import '../../features/accounting/accounting_screen.dart';
-import '../../features/admin/admin_screen.dart';
+import '../../features/admin/master_admin_screen.dart';
 import '../../features/auth/auth_screen.dart';
 import '../../features/billing/billing_screen.dart';
 import '../../features/customers/customer_detail_screen.dart';
@@ -23,62 +23,35 @@ import '../../features/qr/qr_screen.dart';
 import '../../features/reports/reports_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../features/staff/staff_screen.dart';
-import '../../features/subscription/access_paused_screen.dart';
-import '../../features/subscription/plan_expired_screen.dart';
+import '../../features/subscription/subscription_locked_screen.dart';
 import '../widgets/main_shell.dart';
-
-String resolveInitialRoute({
-  required bool onboardingDone,
-  required bool authed,
-  required UserRole role,
-  required String accessStatus,
-}) {
-  if (!onboardingDone) return '/onboarding';
-  if (!authed) return '/auth';
-  if (role == UserRole.admin) return '/admin';
-  if (accessStatus == 'expired') return '/plan-expired';
-  if (accessStatus == 'paused' || accessStatus == 'service_paused') return '/access-paused';
-  return '/dashboard';
-}
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final onboardingDone = ref.watch(onboardingDoneProvider);
   final authed = ref.watch(isAuthenticatedProvider);
   final role = ref.watch(userRoleProvider);
-  final accessStatus = ref.watch(accessStatusProvider);
+  final subActive = ref.watch(subscriptionActiveProvider);
+
+  String initial;
+  if (!onboardingDone) {
+    initial = '/onboarding';
+  } else if (!authed) {
+    initial = '/auth';
+  } else if (role == UserRole.admin) {
+    initial = '/admin';
+  } else if (!subActive) {
+    initial = '/subscription-locked';
+  } else {
+    initial = '/dashboard';
+  }
 
   return GoRouter(
-    initialLocation: resolveInitialRoute(
-      onboardingDone: onboardingDone,
-      authed: authed,
-      role: role,
-      accessStatus: accessStatus,
-    ),
-    redirect: (_, state) {
-      final loc = state.matchedLocation;
-      if (!onboardingDone && loc != '/onboarding') return '/onboarding';
-      if (onboardingDone && !authed && loc != '/auth' && loc != '/onboarding') return '/auth';
-      if (authed && loc == '/admin' && role != UserRole.admin) {
-        return role == UserRole.admin ? '/admin' : '/dashboard';
-      }
-      if (authed && role != UserRole.admin) {
-        if (accessStatus == 'expired' && loc != '/plan-expired' && loc != '/auth' && loc != '/settings') {
-          return '/plan-expired';
-        }
-        if ((accessStatus == 'paused' || accessStatus == 'service_paused') &&
-            loc != '/access-paused' &&
-            loc != '/auth') {
-          return '/access-paused';
-        }
-      }
-      return null;
-    },
+    initialLocation: initial,
     routes: [
       GoRoute(path: '/onboarding', builder: (_, __) => const OnboardingScreen()),
       GoRoute(path: '/auth', builder: (_, __) => const AuthScreen()),
-      GoRoute(path: '/admin', builder: (_, __) => const AdminScreen()),
-      GoRoute(path: '/plan-expired', builder: (_, __) => const PlanExpiredScreen()),
-      GoRoute(path: '/access-paused', builder: (_, __) => const AccessPausedScreen()),
+      GoRoute(path: '/admin', builder: (_, __) => const MasterAdminScreen()),
+      GoRoute(path: '/subscription-locked', builder: (_, __) => const SubscriptionLockedScreen()),
       GoRoute(path: '/v/:vendorId', builder: (_, __) => const DashboardScreen()),
       GoRoute(path: '/c/:customerId', builder: (_, state) => CustomerDetailScreen(customerId: state.pathParameters['customerId'] ?? '')),
       GoRoute(

@@ -2,6 +2,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import '../../core/utils/balance_calculator.dart';
 import '../demo_data/seed_data.dart';
+import '../models/app_config_model.dart';
 import '../models/bill_model.dart';
 import '../models/customer_model.dart';
 import '../models/delivery_model.dart';
@@ -12,6 +13,7 @@ import '../models/maintenance_model.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/staff_model.dart';
+import '../models/user_profile_model.dart';
 import '../models/vehicle_load_model.dart';
 import '../models/vendor_model.dart';
 import 'water_repository.dart';
@@ -45,6 +47,95 @@ class FirebaseWaterRepository implements WaterRepository {
   DatabaseReference _node(String name) => _db.ref('$name/$vendorId');
 
   Future<DataSnapshot> _get(DatabaseReference ref) => ref.get().timeout(_timeout);
+
+  @override
+  Future<bool> isAdmin(String uid) async {
+    try {
+      final snap = await _get(_db.ref('admins/$uid'));
+      return snap.exists && snap.value == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<UserProfileModel?> getUserProfile(String uid) async {
+    final snap = await _get(_db.ref('users/$uid'));
+    if (!snap.exists || snap.value is! Map) return null;
+    return UserProfileModel.fromJson(uid, snap.value as Map<dynamic, dynamic>);
+  }
+
+  @override
+  Future<void> saveUserProfile(UserProfileModel profile) =>
+      _db.ref('users/${profile.uid}').set(profile.toJson()).timeout(_timeout);
+
+  @override
+  Future<bool> isPhoneUsedForTrial(String normalizedPhone) async {
+    try {
+      final snap = await _get(_db.ref('usedPhones/$normalizedPhone'));
+      return snap.exists && snap.value == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> claimTrialPhone(String normalizedPhone) =>
+      _db.ref('usedPhones/$normalizedPhone').set(true).timeout(_timeout);
+
+  @override
+  Future<AppConfigModel> getAppConfig() async {
+    try {
+      final snap = await _get(_db.ref('appConfig'));
+      if (!snap.exists || snap.value is! Map) return const AppConfigModel();
+      return AppConfigModel.fromJson(snap.value as Map<dynamic, dynamic>);
+    } catch (_) {
+      return const AppConfigModel();
+    }
+  }
+
+  @override
+  Future<void> saveAppConfig(AppConfigModel config) =>
+      _db.ref('appConfig').set(config.toJson()).timeout(_timeout);
+
+  @override
+  Future<List<VendorModel>> getAllVendors() async {
+    final snap = await _get(_db.ref('vendors'));
+    if (!snap.exists || snap.value is! Map) return [];
+    final map = snap.value as Map<dynamic, dynamic>;
+    final list = <VendorModel>[];
+    for (final e in map.entries) {
+      if (e.value is Map) {
+        list.add(VendorModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>));
+      }
+    }
+    list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return list;
+  }
+
+  @override
+  Future<void> saveVendorById(VendorModel vendor) =>
+      _db.ref('vendors/${vendor.id}').set(vendor.toJson()).timeout(_timeout);
+
+  @override
+  Future<void> deleteVendor(String targetVendorId) async {
+    await _db.ref('vendors/$targetVendorId').remove().timeout(_timeout);
+  }
+
+  @override
+  Future<VendorModel?> findVendorByPlantCode(String plantCode) async {
+    final code = plantCode.trim().toLowerCase();
+    if (code.isEmpty) return null;
+    try {
+      final vendors = await getAllVendors();
+      for (final v in vendors) {
+        if (v.plantCode.trim().toLowerCase() == code) return v;
+      }
+    } catch (_) {
+      // Non-admin accounts may not list all vendors.
+    }
+    return null;
+  }
 
   @override
   Future<VendorModel> getVendor() async {

@@ -1,5 +1,6 @@
 import '../../core/utils/balance_calculator.dart';
 import '../demo_data/seed_data.dart';
+import '../models/app_config_model.dart';
 import '../models/bill_model.dart';
 import '../models/customer_model.dart';
 import '../models/delivery_model.dart';
@@ -10,17 +11,45 @@ import '../models/maintenance_model.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/staff_model.dart';
+import '../models/user_profile_model.dart';
 import '../models/vehicle_load_model.dart';
 import '../models/vendor_model.dart';
 import 'water_repository.dart';
 
 /// Complete offline in-memory repository mirroring the Firebase RTDB schema
 /// with atomic customer balance and inventory stock recalculations.
+/// Used for unit/widget tests only (disabled in production main.dart).
 class DemoWaterRepository implements WaterRepository {
   @override
   final String vendorId = SeedData.demoVendorId;
 
-  VendorModel _vendor = SeedData.vendor();
+  final Set<String> _usedPhones = {};
+  final Map<String, UserProfileModel> _users = {};
+  AppConfigModel _appConfig = const AppConfigModel(
+    upiId: 'waterflow@upi',
+    supportWhatsApp: '919876543210',
+    minVersionCode: 1,
+    maintenanceMode: false,
+  );
+  final List<VendorModel> _vendors = [
+    SeedData.vendor().copyWith(
+      email: 'owner@waterflow.app',
+      plantCode: 'WF101',
+      plan: 'plan_4m',
+      isActive: true,
+      startedAt: DateTime.now().subtract(const Duration(days: 10)).millisecondsSinceEpoch,
+      expiresAt: DateTime.now().add(const Duration(days: 110)).millisecondsSinceEpoch,
+    ),
+  ];
+
+  VendorModel _vendor = SeedData.vendor().copyWith(
+    email: 'owner@waterflow.app',
+    plantCode: 'WF101',
+    plan: 'plan_4m',
+    isActive: true,
+    startedAt: DateTime.now().subtract(const Duration(days: 10)).millisecondsSinceEpoch,
+    expiresAt: DateTime.now().add(const Duration(days: 110)).millisecondsSinceEpoch,
+  );
   final List<ProductModel> _products = List.of(SeedData.products());
   final List<GroupModel> _groups = List.of(SeedData.groups());
   final List<StaffModel> _staff = List.of(SeedData.staff());
@@ -33,10 +62,67 @@ class DemoWaterRepository implements WaterRepository {
   final List<VehicleLoadModel> _vehicleLoads = List.of(SeedData.vehicleLoads());
 
   @override
+  Future<bool> isAdmin(String uid) async => uid == 'admin_demo';
+
+  @override
+  Future<UserProfileModel?> getUserProfile(String uid) async => _users[uid];
+
+  @override
+  Future<void> saveUserProfile(UserProfileModel profile) async {
+    _users[profile.uid] = profile;
+  }
+
+  @override
+  Future<bool> isPhoneUsedForTrial(String normalizedPhone) async =>
+      _usedPhones.contains(normalizedPhone);
+
+  @override
+  Future<void> claimTrialPhone(String normalizedPhone) async {
+    _usedPhones.add(normalizedPhone);
+  }
+
+  @override
+  Future<AppConfigModel> getAppConfig() async => _appConfig;
+
+  @override
+  Future<void> saveAppConfig(AppConfigModel config) async => _appConfig = config;
+
+  @override
+  Future<List<VendorModel>> getAllVendors() async => List.unmodifiable(_vendors);
+
+  @override
+  Future<void> saveVendorById(VendorModel vendor) async {
+    final idx = _vendors.indexWhere((v) => v.id == vendor.id);
+    if (idx >= 0) {
+      _vendors[idx] = vendor;
+    } else {
+      _vendors.add(vendor);
+    }
+    if (vendor.id == vendorId) _vendor = vendor;
+  }
+
+  @override
+  Future<void> deleteVendor(String targetVendorId) async {
+    _vendors.removeWhere((v) => v.id == targetVendorId);
+  }
+
+  @override
+  Future<VendorModel?> findVendorByPlantCode(String plantCode) async {
+    final code = plantCode.trim().toLowerCase();
+    for (final v in _vendors) {
+      if (v.plantCode.trim().toLowerCase() == code) return v;
+    }
+    return null;
+  }
+
+  @override
   Future<VendorModel> getVendor() async => _vendor;
 
   @override
-  Future<void> saveVendor(VendorModel vendor) async => _vendor = vendor;
+  Future<void> saveVendor(VendorModel vendor) async {
+    _vendor = vendor;
+    await saveVendorById(vendor);
+  }
 
   @override
   Future<List<ProductModel>> getProducts() async => List.unmodifiable(_products);

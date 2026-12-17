@@ -1,3 +1,4 @@
+import '../models/app_config_model.dart';
 import '../models/bill_model.dart';
 import '../models/customer_model.dart';
 import '../models/delivery_model.dart';
@@ -8,11 +9,25 @@ import '../models/maintenance_model.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/staff_model.dart';
+import '../models/user_profile_model.dart';
 import '../models/vehicle_load_model.dart';
 import '../models/vendor_model.dart';
 
 abstract class WaterRepository {
   String get vendorId;
+
+  // Auth / SaaS / Admin methods
+  Future<bool> isAdmin(String uid);
+  Future<UserProfileModel?> getUserProfile(String uid);
+  Future<void> saveUserProfile(UserProfileModel profile);
+  Future<bool> isPhoneUsedForTrial(String normalizedPhone);
+  Future<void> claimTrialPhone(String normalizedPhone);
+  Future<AppConfigModel> getAppConfig();
+  Future<void> saveAppConfig(AppConfigModel config);
+  Future<List<VendorModel>> getAllVendors();
+  Future<void> saveVendorById(VendorModel vendor);
+  Future<void> deleteVendor(String targetVendorId);
+  Future<VendorModel?> findVendorByPlantCode(String plantCode);
 
   Future<VendorModel> getVendor();
   Future<void> saveVendor(VendorModel vendor);

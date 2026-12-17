@@ -16,25 +16,6 @@ enum UserRole {
   }
 }
 
-enum SubscriptionPlan {
-  trial('trial', '1-Month Free Trial', 30, 0),
-  plan4m('plan_4m', '4 Months Plan', 120, 999),
-  plan12m('plan_12m', '12 Months Plan', 365, 1999);
-
-  const SubscriptionPlan(this.key, this.label, this.durationDays, this.priceInr);
-  final String key;
-  final String label;
-  final int durationDays;
-  final int priceInr;
-
-  static SubscriptionPlan fromKey(String? key) {
-    return SubscriptionPlan.values.firstWhere(
-      (e) => e.key == key,
-      orElse: () => SubscriptionPlan.trial,
-    );
-  }
-}
-
 enum ProductSku {
   jar20l('jar_20l', '20L Normal Jar', 30.0, 200.0),
   bottle20l('bottle_20l', '20L Camper Bottle', 40.0, 250.0),
@@ -69,7 +50,7 @@ enum PaymentMode {
   static PaymentMode fromKey(String? key) {
     return PaymentMode.values.firstWhere(
       (e) => e.key == key,
-      orElse: () => PaymentMode.credit,
+      orElse: () => PaymentMode.cash,
     );
   }
 }

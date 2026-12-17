@@ -4,18 +4,18 @@ class VendorModel {
   final String ownerName;
   final String phone;
   final String email;
+  final String plantCode;
   final String upiId;
   final String address;
   final String state;
   final String city;
   final double lat;
   final double lng;
-  final String plantCode;
+  final String subscriptionStatus;
   final String plan; // 'trial' | 'plan_4m' | 'plan_12m'
   final bool isActive;
   final int startedAt;
   final int expiresAt;
-  final String subscriptionStatus;
   final int createdAt;
 
   const VendorModel({
@@ -24,48 +24,49 @@ class VendorModel {
     required this.ownerName,
     required this.phone,
     this.email = '',
+    this.plantCode = '',
     required this.upiId,
     required this.address,
     required this.state,
     required this.city,
     this.lat = 20.7453,
     this.lng = 78.6022,
-    this.plantCode = '',
+    this.subscriptionStatus = 'active',
     this.plan = 'trial',
     this.isActive = true,
     this.startedAt = 0,
     this.expiresAt = 0,
-    this.subscriptionStatus = 'active',
     required this.createdAt,
   });
 
-  bool isExpiredAt(int nowMs) {
+  bool get isExpired {
     if (expiresAt <= 0) return false;
-    return expiresAt <= nowMs;
+    return DateTime.now().millisecondsSinceEpoch > expiresAt;
   }
 
-  bool isSubscriptionActiveAt(int nowMs) {
-    if (!isActive) return false;
-    if (expiresAt <= 0) return true;
-    return expiresAt > nowMs;
-  }
+  bool get isSubscriptionValid => isActive && !isExpired;
 
-  int daysRemainingAt(int nowMs) {
-    if (expiresAt <= 0) return 999;
-    final diffMs = expiresAt - nowMs;
+  int get daysRemaining {
+    if (expiresAt <= 0) return 0;
+    final diffMs = expiresAt - DateTime.now().millisecondsSinceEpoch;
     if (diffMs <= 0) return 0;
     return (diffMs / Duration.millisecondsPerDay).ceil();
   }
 
-  bool isExpiringSoonAt(int nowMs, {int thresholdDays = 7}) {
-    if (!isSubscriptionActiveAt(nowMs)) return false;
-    final days = daysRemainingAt(nowMs);
-    return days > 0 && days <= thresholdDays;
+  String get planLabel {
+    switch (plan) {
+      case 'plan_4m':
+        return '4 Months (₹999)';
+      case 'plan_12m':
+        return '12 Months (₹1,999)';
+      default:
+        return '1 Month Trial';
+    }
   }
 
-  String statusLabelAt(int nowMs) {
+  String get statusLabel {
     if (!isActive) return 'Blocked';
-    if (isExpiredAt(nowMs)) return 'Expired';
+    if (isExpired) return 'Expired';
     if (plan == 'trial') return 'Trial';
     return 'Active';
   }
@@ -75,18 +76,18 @@ class VendorModel {
     String? ownerName,
     String? phone,
     String? email,
+    String? plantCode,
     String? upiId,
     String? address,
     String? state,
     String? city,
     double? lat,
     double? lng,
-    String? plantCode,
+    String? subscriptionStatus,
     String? plan,
     bool? isActive,
     int? startedAt,
     int? expiresAt,
-    String? subscriptionStatus,
   }) {
     return VendorModel(
       id: id,
@@ -94,18 +95,18 @@ class VendorModel {
       ownerName: ownerName ?? this.ownerName,
       phone: phone ?? this.phone,
       email: email ?? this.email,
+      plantCode: plantCode ?? this.plantCode,
       upiId: upiId ?? this.upiId,
       address: address ?? this.address,
       state: state ?? this.state,
       city: city ?? this.city,
       lat: lat ?? this.lat,
       lng: lng ?? this.lng,
-      plantCode: plantCode ?? this.plantCode,
+      subscriptionStatus: subscriptionStatus ?? this.subscriptionStatus,
       plan: plan ?? this.plan,
       isActive: isActive ?? this.isActive,
       startedAt: startedAt ?? this.startedAt,
       expiresAt: expiresAt ?? this.expiresAt,
-      subscriptionStatus: subscriptionStatus ?? this.subscriptionStatus,
       createdAt: createdAt,
     );
   }
@@ -116,39 +117,45 @@ class VendorModel {
         'ownerName': ownerName,
         'phone': phone,
         'email': email,
+        'plantCode': plantCode,
         'upiId': upiId,
         'address': address,
         'state': state,
         'city': city,
         'lat': lat,
         'lng': lng,
-        'plantCode': plantCode,
+        'subscriptionStatus': subscriptionStatus,
         'plan': plan,
         'isActive': isActive,
         'startedAt': startedAt,
         'expiresAt': expiresAt,
-        'subscriptionStatus': subscriptionStatus,
         'createdAt': createdAt,
       };
 
-  factory VendorModel.fromJson(String id, Map<dynamic, dynamic> json) => VendorModel(
-        id: id,
-        businessName: (json['businessName'] ?? '').toString(),
-        ownerName: (json['ownerName'] ?? '').toString(),
-        phone: (json['phone'] ?? '').toString(),
-        email: (json['email'] ?? '').toString(),
-        upiId: (json['upiId'] ?? '').toString(),
-        address: (json['address'] ?? '').toString(),
-        state: (json['state'] ?? 'Maharashtra').toString(),
-        city: (json['city'] ?? 'Amravati').toString(),
-        lat: (json['lat'] as num?)?.toDouble() ?? 20.7453,
-        lng: (json['lng'] as num?)?.toDouble() ?? 78.6022,
-        plantCode: (json['plantCode'] ?? '').toString(),
-        plan: (json['plan'] ?? 'trial').toString(),
-        isActive: (json['isActive'] as bool?) ?? true,
-        startedAt: (json['startedAt'] as num?)?.toInt() ?? 0,
-        expiresAt: (json['expiresAt'] as num?)?.toInt() ?? 0,
-        subscriptionStatus: (json['subscriptionStatus'] ?? 'active').toString(),
-        createdAt: (json['createdAt'] as num?)?.toInt() ?? 0,
-      );
+  factory VendorModel.fromJson(String id, Map<dynamic, dynamic> json) {
+    final created = (json['createdAt'] as num?)?.toInt() ?? 0;
+    final defaultExpires = created > 0
+        ? created + const Duration(days: 30).inMilliseconds
+        : DateTime.now().add(const Duration(days: 30)).millisecondsSinceEpoch;
+    return VendorModel(
+      id: id,
+      businessName: (json['businessName'] ?? '').toString(),
+      ownerName: (json['ownerName'] ?? '').toString(),
+      phone: (json['phone'] ?? '').toString(),
+      email: (json['email'] ?? '').toString(),
+      plantCode: (json['plantCode'] ?? '').toString(),
+      upiId: (json['upiId'] ?? '').toString(),
+      address: (json['address'] ?? '').toString(),
+      state: (json['state'] ?? 'Maharashtra').toString(),
+      city: (json['city'] ?? 'Amravati').toString(),
+      lat: (json['lat'] as num?)?.toDouble() ?? 20.7453,
+      lng: (json['lng'] as num?)?.toDouble() ?? 78.6022,
+      subscriptionStatus: (json['subscriptionStatus'] ?? 'active').toString(),
+      plan: (json['plan'] ?? 'trial').toString(),
+      isActive: (json['isActive'] as bool?) ?? true,
+      startedAt: (json['startedAt'] as num?)?.toInt() ?? created,
+      expiresAt: (json['expiresAt'] as num?)?.toInt() ?? defaultExpires,
+      createdAt: created,
+    );
+  }
 }

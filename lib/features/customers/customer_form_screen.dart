@@ -1,12 +1,12 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_theme.dart';
-import '../../core/utils/auth_helpers.dart';
+import '../../core/utils/formatters.dart';
 import '../../core/utils/india_locations.dart';
 import '../../data/models/customer_model.dart';
-import '../../data/models/enums.dart';
 import '../../data/repositories/providers.dart';
 
 class CustomerFormScreen extends ConsumerStatefulWidget {
@@ -23,7 +23,7 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
   final _phoneCtrl = TextEditingController();
   final _addressCtrl = TextEditingController();
   final _pinCtrl = TextEditingController();
-  final Map<String, TextEditingController> _skuRateCtrls = {};
+  final Map<String, TextEditingController> _rateCtrls = {};
   String _state = 'Maharashtra';
   String _city = 'Amravati';
   String _groupId = '';
@@ -36,17 +36,13 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
   @override
   void initState() {
     super.initState();
-    _pinCtrl.text = AuthHelpers.generatePin();
+    _pinCtrl.text = _generatePin();
     _initData();
   }
 
-  TextEditingController _rateCtrlFor(String productId, double? initial) {
-    return _skuRateCtrls.putIfAbsent(
-      productId,
-      () => TextEditingController(
-        text: initial != null ? initial.toStringAsFixed(initial % 1 == 0 ? 0 : 2) : '',
-      ),
-    );
+  String _generatePin() {
+    final n = 1000 + Random().nextInt(9000);
+    return '$n';
   }
 
   Future<void> _initData() async {
@@ -66,18 +62,26 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
         _nameCtrl.text = existing.name;
         _phoneCtrl.text = existing.phone;
         _addressCtrl.text = existing.address;
-        _pinCtrl.text = existing.pin.isNotEmpty ? existing.pin : AuthHelpers.generatePin();
         _state = loc.containsKey(existing.state) ? existing.state : loc.keys.first;
         final cities = loc[_state] ?? [];
         _city = cities.contains(existing.city) ? existing.city : (cities.isNotEmpty ? cities.first : existing.city);
         _groupId = existing.groupId;
         _isActive = existing.isActive;
         _loginEnabled = existing.loginEnabled;
-        for (final entry in existing.customRates.entries) {
-          _rateCtrlFor(entry.key, entry.value);
+        if (existing.pin.isNotEmpty) {
+          _pinCtrl.text = existing.pin;
         }
+        existing.customRates.forEach((skuId, rate) {
+          _rateCtrls[skuId] = TextEditingController(
+            text: rate.toStringAsFixed(rate == rate.roundToDouble() ? 0 : 2),
+          );
+        });
       }
     });
+  }
+
+  TextEditingController _ctrlForSku(String skuId) {
+    return _rateCtrls.putIfAbsent(skuId, () => TextEditingController());
   }
 
   @override
@@ -86,10 +90,32 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
     _phoneCtrl.dispose();
     _addressCtrl.dispose();
     _pinCtrl.dispose();
-    for (final c in _skuRateCtrls.values) {
+    for (final c in _rateCtrls.values) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  Future<void> _shareLoginOnWhatsApp() async {
+    final phone = AppFormatters.normalizePhone(_phoneCtrl.text.trim());
+    if (phone.length < 10) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter a valid 10-digit mobile number first.')),
+      );
+      return;
+    }
+    final vendor = ref.read(vendorProvider).valueOrNull;
+    final code = vendor?.plantCode.isNotEmpty == true ? vendor!.plantCode : ref.read(plantCodeProvider);
+    final pin = _pinCtrl.text.trim();
+    final msg = Uri.encodeComponent(
+      'Hello ${_nameCtrl.text.trim()},\n'
+      'Your WaterFlow Business customer login is ready!\n\n'
+      'Plant Code: ${code.isNotEmpty ? code : '-'}\n'
+      'Mobile: ${_phoneCtrl.text.trim()}\n'
+      '4-Digit PIN: $pin\n\n'
+      'Open WaterFlow Business > Staff / Customer tab > Enter details above to track jars & bills.',
+    );
+    await launchUrl(Uri.parse('https://wa.me/$phone?text=$msg'), mode: LaunchMode.externalApplication);
   }
 
   Future<void> _save() async {
@@ -97,38 +123,15 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
     setState(() => _saving = true);
     try {
       final id = _existing?.id ?? 'cust_${DateTime.now().millisecondsSinceEpoch}';
-      final rates = Map<String, double>.from(_existing?.customRates ?? {});
-      for (final entry in _skuRateCtrls.entries) {
-        final parsed = double.tryParse(entry.value.text.trim());
+      final rates = <String, double>{};
+      _rateCtrls.forEach((skuId, ctrl) {
+        final parsed = double.tryParse(ctrl.text.trim());
         if (parsed != null && parsed > 0) {
-          rates[entry.key] = parsed;
-        } else {
-          rates.remove(entry.key);
+          rates[skuId] = parsed;
         }
-      }
+      });
 
-      final pin = _pinCtrl.text.trim().isNotEmpty ? _pinCtrl.text.trim() : AuthHelpers.generatePin();
-      var authUid = _existing?.authUid ?? '';
-
-      if (!ref.read(demoModeProvider) && _loginEnabled && authUid.isEmpty && RegExp(r'^\d{4}$').hasMatch(pin)) {
-        final vendor = ref.read(vendorProvider).valueOrNull;
-        final createdUid = await ref.read(saasServiceProvider).provisionMemberAuth(
-              vendorId: ref.read(activeVendorIdProvider),
-              plantCode: vendor?.plantCode ?? ref.read(activePlantCodeProvider),
-              phone: _phoneCtrl.text.trim(),
-              pin: pin,
-              role: UserRole.customer,
-              refId: id,
-            );
-        if (createdUid != null) authUid = createdUid;
-      } else if (!ref.read(demoModeProvider) && authUid.isNotEmpty) {
-        try {
-          await ref.read(saasServiceProvider).syncMemberActiveFlag(
-                authUid: authUid,
-                active: _isActive && _loginEnabled,
-              );
-        } catch (_) {}
-      }
+      final pin = _pinCtrl.text.trim().length == 4 ? _pinCtrl.text.trim() : _generatePin();
 
       final model = CustomerModel(
         id: id,
@@ -147,7 +150,7 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
         lng: _existing?.lng ?? 77.7796,
         pin: pin,
         loginEnabled: _loginEnabled,
-        authUid: authUid,
+        authUid: _existing?.authUid ?? '',
       );
       await ref
           .read(waterRepositoryProvider)
@@ -178,151 +181,162 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text(_existing == null ? 'Add Customer' : 'Edit Customer')),
-      body: SafeArea(
-        top: false,
-        child: Form(
-          key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-            children: [
-              TextFormField(
-                controller: _nameCtrl,
-                decoration: const InputDecoration(labelText: 'Customer Name *'),
-                validator: (v) => (v == null || v.trim().isEmpty) ? 'Name is required' : null,
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
+          children: [
+            TextFormField(
+              controller: _nameCtrl,
+              decoration: const InputDecoration(labelText: 'Customer Name *'),
+              validator: (v) => (v == null || v.trim().isEmpty) ? 'Name is required' : null,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _phoneCtrl,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'Phone Number *'),
+              validator: (v) => (v == null || v.trim().length < 10) ? 'Enter a valid phone number' : null,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _addressCtrl,
+              decoration: const InputDecoration(labelText: 'Address *'),
+              validator: (v) => (v == null || v.trim().isEmpty) ? 'Address is required' : null,
+            ),
+            const SizedBox(height: 12),
+            if (states.isNotEmpty) ...[
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                value: states.contains(_state) ? _state : states.first,
+                decoration: const InputDecoration(labelText: 'State'),
+                items: states
+                    .map((s) => DropdownMenuItem(
+                          value: s,
+                          child: Text(s, overflow: TextOverflow.ellipsis),
+                        ))
+                    .toList(),
+                onChanged: (v) {
+                  if (v == null) return;
+                  setState(() {
+                    _state = v;
+                    final nextCities = _locations[v] ?? [];
+                    _city = nextCities.isNotEmpty ? nextCities.first : '';
+                  });
+                },
               ),
               const SizedBox(height: 12),
-              TextFormField(
-                controller: _phoneCtrl,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'Phone Number *'),
-                validator: (v) => (v == null || v.replaceAll(RegExp(r'\D'), '').length < 10)
-                    ? 'Enter a valid phone number'
-                    : null,
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                value: cities.contains(_city) ? _city : cities.first,
+                decoration: const InputDecoration(labelText: 'City'),
+                items: cities
+                    .map((c) => DropdownMenuItem(
+                          value: c,
+                          child: Text(c, overflow: TextOverflow.ellipsis),
+                        ))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _city = v);
+                },
               ),
               const SizedBox(height: 12),
-              TextFormField(
-                controller: _addressCtrl,
-                decoration: const InputDecoration(labelText: 'Address *'),
-                validator: (v) => (v == null || v.trim().isEmpty) ? 'Address is required' : null,
+            ],
+            if (groups.isNotEmpty) ...[
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                value: groups.any((g) => g.id == _groupId) ? _groupId : '',
+                decoration: const InputDecoration(labelText: 'Route / Area Group'),
+                items: [
+                  const DropdownMenuItem(value: '', child: Text('Unassigned', overflow: TextOverflow.ellipsis)),
+                  ...groups.map((g) => DropdownMenuItem(value: g.id, child: Text(g.name, overflow: TextOverflow.ellipsis))),
+                ],
+                onChanged: (v) => setState(() => _groupId = v ?? ''),
               ),
               const SizedBox(height: 12),
-              if (states.isNotEmpty) ...[
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  value: states.contains(_state) ? _state : states.first,
-                  decoration: const InputDecoration(labelText: 'State'),
-                  items: states
-                      .map((s) => DropdownMenuItem(
-                            value: s,
-                            child: Text(s, overflow: TextOverflow.ellipsis),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v == null) return;
-                    setState(() {
-                      _state = v;
-                      final nextCities = _locations[v] ?? [];
-                      _city = nextCities.isNotEmpty ? nextCities.first : '';
-                    });
-                  },
+            ],
+            const SizedBox(height: 6),
+            Text('Custom Rates per SKU (Optional)', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 4),
+            Text('Leave blank to use default plant price.', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+            const SizedBox(height: 8),
+            if (products.isEmpty)
+              TextFormField(
+                controller: _ctrlForSku('jar_20l'),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: '20L Normal Jar Rate (₹)',
+                  hintText: 'Default ₹30',
                 ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  value: cities.contains(_city) ? _city : cities.first,
-                  decoration: const InputDecoration(labelText: 'City'),
-                  items: cities
-                      .map((c) => DropdownMenuItem(
-                            value: c,
-                            child: Text(c, overflow: TextOverflow.ellipsis),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _city = v);
-                  },
-                ),
-                const SizedBox(height: 12),
-              ],
-              if (groups.isNotEmpty) ...[
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  value: groups.any((g) => g.id == _groupId) ? _groupId : '',
-                  decoration: const InputDecoration(labelText: 'Route / Area Group'),
-                  items: [
-                    const DropdownMenuItem(value: '', child: Text('Unassigned', overflow: TextOverflow.ellipsis)),
-                    ...groups.map((g) => DropdownMenuItem(value: g.id, child: Text(g.name, overflow: TextOverflow.ellipsis))),
-                  ],
-                  onChanged: (v) => setState(() => _groupId = v ?? ''),
-                ),
-                const SizedBox(height: 12),
-              ],
-              Text(
-                'Custom Rates per SKU (Optional)',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              ...products.map((p) {
-                final ctrl = _rateCtrlFor(p.id, _existing?.customRates[p.id]);
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
+              )
+            else
+              ...products.map((p) => Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: TextFormField(
+                      controller: _ctrlForSku(p.id),
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText: '${p.name} Custom Rate (₹)',
+                        hintText: 'Default ₹${p.unitPrice.toStringAsFixed(0)}',
+                      ),
+                    ),
+                  )),
+            const SizedBox(height: 10),
+            Text('App Login PIN', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
                   child: TextFormField(
-                    controller: ctrl,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(
-                      labelText: '${p.name} (Default ₹${p.unitPrice.toStringAsFixed(0)})',
-                      hintText: 'Leave empty to use default',
+                    controller: _pinCtrl,
+                    keyboardType: TextInputType.number,
+                    maxLength: 4,
+                    decoration: const InputDecoration(
+                      labelText: '4-Digit Login PIN',
+                      counterText: '',
                     ),
                   ),
-                );
-              }),
-              const SizedBox(height: 12),
-              Text(
-                'Customer App Login PIN',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: _pinCtrl,
-                keyboardType: TextInputType.number,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(4),
-                ],
-                decoration: InputDecoration(
-                  labelText: '4-Digit Login PIN',
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.refresh),
-                    tooltip: 'Regenerate PIN',
-                    onPressed: () => setState(() => _pinCtrl.text = AuthHelpers.generatePin()),
-                  ),
                 ),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Enable App Login'),
-                value: _loginEnabled,
-                onChanged: (v) => setState(() => _loginEnabled = v),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Active Customer'),
-                value: _isActive,
-                onChanged: (v) => setState(() => _isActive = v),
-              ),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: _saving ? null : _save,
-                icon: _saving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                      )
-                    : const Icon(Icons.save),
-                label: Text(_saving ? 'Saving...' : 'Save Customer'),
-              ),
-            ],
-          ),
+                const SizedBox(width: 8),
+                IconButton(
+                  tooltip: 'Regenerate PIN',
+                  onPressed: () => setState(() => _pinCtrl.text = _generatePin()),
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            OutlinedButton.icon(
+              onPressed: _shareLoginOnWhatsApp,
+              icon: const Icon(Icons.chat),
+              label: const Text('Share Login on WhatsApp'),
+            ),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Login Enabled'),
+              value: _loginEnabled,
+              onChanged: (v) => setState(() => _loginEnabled = v),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Active Customer'),
+              value: _isActive,
+              onChanged: (v) => setState(() => _isActive = v),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _saving ? null : _save,
+              icon: _saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Icon(Icons.save),
+              label: Text(_saving ? 'Saving...' : 'Save Customer'),
+            ),
+          ],
         ),
       ),
     );

@@ -1,0 +1,531 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/constants/app_constants.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/formatters.dart';
+import '../../data/models/app_config_model.dart';
+import '../../data/models/vendor_model.dart';
+import '../../data/repositories/providers.dart';
+
+class MasterAdminScreen extends ConsumerStatefulWidget {
+  const MasterAdminScreen({super.key});
+
+  @override
+  ConsumerState<MasterAdminScreen> createState() => _MasterAdminScreenState();
+}
+
+class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
+  String _search = '';
+  String _filter = 'All'; // All | Active | Trial | Expired | Blocked
+  bool _busy = false;
+
+  Future<void> _signOut() async {
+    try {
+      await FirebaseAuth.instance.signOut();
+    } catch (_) {}
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(AppConstants.prefLastRole);
+    await prefs.remove(AppConstants.prefVendorId);
+    await prefs.remove(AppConstants.prefRefId);
+    await prefs.remove(AppConstants.prefPlantCode);
+    await prefs.remove(AppConstants.prefSubActive);
+    await prefs.remove(AppConstants.prefSubExpiresAt);
+    ref.read(isAuthenticatedProvider.notifier).state = false;
+    if (mounted) context.go('/auth');
+  }
+
+  Future<void> _extendPlan(VendorModel v, String plan, int days) async {
+    setState(() => _busy = true);
+    try {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final base = v.expiresAt > now ? v.expiresAt : now;
+      final updated = v.copyWith(
+        plan: plan,
+        isActive: true,
+        subscriptionStatus: 'active',
+        startedAt: v.startedAt > 0 ? v.startedAt : now,
+        expiresAt: base + Duration(days: days).inMilliseconds,
+      );
+      await ref.read(waterRepositoryProvider).saveVendorById(updated);
+      triggerRefresh(ref);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${v.businessName}: +$days days (${updated.planLabel}) added.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Failed to update plan: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _toggleBlock(VendorModel v) async {
+    setState(() => _busy = true);
+    try {
+      final updated = v.copyWith(
+        isActive: !v.isActive,
+        subscriptionStatus: !v.isActive ? 'active' : 'blocked',
+      );
+      await ref.read(waterRepositoryProvider).saveVendorById(updated);
+      triggerRefresh(ref);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${v.businessName} ${updated.isActive ? 'unblocked' : 'blocked'}.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Action failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _removeVendor(VendorModel v) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove Vendor?'),
+        content: Text('Delete "${v.businessName}" (${v.plantCode.isNotEmpty ? v.plantCode : v.id}) from the vendor list? This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.dangerRed),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    setState(() => _busy = true);
+    try {
+      await ref.read(waterRepositoryProvider).deleteVendor(v.id);
+      triggerRefresh(ref);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${v.businessName} removed.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Remove failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _showAddVendorDialog() async {
+    final nameCtrl = TextEditingController();
+    final ownerCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final emailCtrl = TextEditingController();
+    final codeCtrl = TextEditingController(text: 'WF${DateTime.now().millisecondsSinceEpoch % 900 + 100}');
+    String selectedPlan = AppConstants.planTrial;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Add Vendor'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Plant / Business Name *')),
+                const SizedBox(height: 8),
+                TextField(controller: ownerCtrl, decoration: const InputDecoration(labelText: 'Owner Name')),
+                const SizedBox(height: 8),
+                TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Mobile Number *')),
+                const SizedBox(height: 8),
+                TextField(controller: emailCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email Address')),
+                const SizedBox(height: 8),
+                TextField(controller: codeCtrl, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Plant Code')),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  value: selectedPlan,
+                  decoration: const InputDecoration(labelText: 'Initial Plan'),
+                  items: const [
+                    DropdownMenuItem(value: AppConstants.planTrial, child: Text('1 Month Trial (30 days)', overflow: TextOverflow.ellipsis)),
+                    DropdownMenuItem(value: AppConstants.plan4M, child: Text('4 Months — ₹999 (120 days)', overflow: TextOverflow.ellipsis)),
+                    DropdownMenuItem(value: AppConstants.plan12M, child: Text('12 Months — ₹1,999 (365 days)', overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setLocal(() => selectedPlan = v);
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+          ],
+        ),
+      ),
+    );
+
+    if (ok != true || nameCtrl.text.trim().isEmpty || phoneCtrl.text.trim().isEmpty) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final days = selectedPlan == AppConstants.plan12M
+        ? AppConstants.plan12MDays
+        : (selectedPlan == AppConstants.plan4M ? AppConstants.plan4MDays : AppConstants.trialDays);
+    final newId = 'vendor_$now';
+    final vendor = VendorModel(
+      id: newId,
+      businessName: nameCtrl.text.trim(),
+      ownerName: ownerCtrl.text.trim().isEmpty ? nameCtrl.text.trim() : ownerCtrl.text.trim(),
+      phone: phoneCtrl.text.trim().startsWith('+91') ? phoneCtrl.text.trim() : '+91${phoneCtrl.text.trim()}',
+      email: emailCtrl.text.trim(),
+      plantCode: codeCtrl.text.trim().toUpperCase(),
+      upiId: '',
+      address: '',
+      state: 'Maharashtra',
+      city: 'Amravati',
+      plan: selectedPlan,
+      isActive: true,
+      subscriptionStatus: 'active',
+      startedAt: now,
+      expiresAt: now + Duration(days: days).inMilliseconds,
+      createdAt: now,
+    );
+    try {
+      await ref.read(waterRepositoryProvider).saveVendorById(vendor);
+      triggerRefresh(ref);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Added ${vendor.businessName} (${vendor.plantCode}).')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Failed to add vendor: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _showAppConfigDialog(AppConfigModel current) async {
+    final upiCtrl = TextEditingController(text: current.upiId);
+    final waCtrl = TextEditingController(text: current.supportWhatsApp);
+    final verCtrl = TextEditingController(text: '${current.minVersionCode}');
+    bool maint = current.maintenanceMode;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('App Config'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: upiCtrl, decoration: const InputDecoration(labelText: 'Admin UPI ID')),
+                const SizedBox(height: 8),
+                TextField(controller: waCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Support WhatsApp (91...)')),
+                const SizedBox(height: 8),
+                TextField(controller: verCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Min Version Code')),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Maintenance Mode'),
+                  value: maint,
+                  onChanged: (v) => setLocal(() => maint = v),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ref.read(waterRepositoryProvider).saveAppConfig(
+            AppConfigModel(
+              upiId: upiCtrl.text.trim(),
+              supportWhatsApp: waCtrl.text.trim(),
+              minVersionCode: int.tryParse(verCtrl.text.trim()) ?? current.minVersionCode,
+              maintenanceMode: maint,
+            ),
+          );
+      triggerRefresh(ref);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('App config saved.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Save failed: $e')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final vendorsAsync = ref.watch(allVendorsProvider);
+    final config = ref.watch(appConfigProvider).valueOrNull ?? const AppConfigModel();
+    final vendors = vendorsAsync.valueOrNull ?? [];
+
+    final total = vendors.length;
+    final activeCount = vendors.where((v) => v.isActive && !v.isExpired).length;
+    final trialCount = vendors.where((v) => v.isActive && !v.isExpired && v.plan == AppConstants.planTrial).length;
+    final expiringSoonCount = vendors.where((v) => v.isActive && !v.isExpired && v.daysRemaining <= 7).length;
+    final expiredOrBlockedCount = vendors.where((v) => !v.isActive || v.isExpired).length;
+
+    final filtered = vendors.where((v) {
+      final matchesQuery = _search.isEmpty ||
+          v.businessName.toLowerCase().contains(_search) ||
+          v.ownerName.toLowerCase().contains(_search) ||
+          v.phone.toLowerCase().contains(_search) ||
+          v.plantCode.toLowerCase().contains(_search);
+      if (!matchesQuery) return false;
+      switch (_filter) {
+        case 'Active':
+          return v.isActive && !v.isExpired && v.plan != AppConstants.planTrial;
+        case 'Trial':
+          return v.isActive && !v.isExpired && v.plan == AppConstants.planTrial;
+        case 'Expired':
+          return v.isActive && v.isExpired;
+        case 'Blocked':
+          return !v.isActive;
+        default:
+          return true;
+      }
+    }).toList();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Master Admin'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh',
+            onPressed: () => triggerRefresh(ref),
+            icon: const Icon(Icons.refresh),
+          ),
+          IconButton(
+            tooltip: 'Sign Out',
+            onPressed: _signOut,
+            icon: const Icon(Icons.logout),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _busy ? null : _showAddVendorDialog,
+        icon: const Icon(Icons.add_business),
+        label: const Text('Add Vendor'),
+      ),
+      body: RefreshIndicator(
+        onRefresh: () async => triggerRefresh(ref),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 92),
+          children: [
+            // App Config Card
+            Card(
+              child: ListTile(
+                leading: const CircleAvatar(child: Icon(Icons.tune)),
+                title: const Text('App Config', style: TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                  'UPI: ${config.upiId.isNotEmpty ? config.upiId : 'Not set'} • WA: ${config.supportWhatsApp.isNotEmpty ? config.supportWhatsApp : 'Not set'}${config.maintenanceMode ? ' • MAINTENANCE' : ''}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: TextButton(
+                  onPressed: () => _showAppConfigDialog(config),
+                  child: const Text('Edit'),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            // KPI Row
+            GridView.count(
+              crossAxisCount: 2,
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              mainAxisExtent: 86,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              children: [
+                _AdminKpi(label: 'Total Vendors', value: '$total', color: AppTheme.primaryBlue),
+                _AdminKpi(label: 'Active', value: '$activeCount', color: Colors.green.shade700),
+                _AdminKpi(label: 'Trial', value: '$trialCount', color: Colors.orange.shade800),
+                _AdminKpi(label: 'Expiring ≤7d', value: '$expiringSoonCount', color: Colors.amber.shade900),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Card(
+              child: ListTile(
+                dense: true,
+                leading: Icon(Icons.block, color: AppTheme.dangerRed),
+                title: const Text('Expired / Blocked Vendors'),
+                trailing: Text('$expiredOrBlockedCount', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'Search plant, owner, phone, code...',
+                isDense: true,
+              ),
+              onChanged: (v) => setState(() => _search = v.trim().toLowerCase()),
+            ),
+            const SizedBox(height: 10),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: ['All', 'Active', 'Trial', 'Expired', 'Blocked'].map((f) {
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(f),
+                      selected: _filter == f,
+                      onSelected: (_) => setState(() => _filter = f),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (vendorsAsync.isLoading && vendors.isEmpty)
+              const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+            else if (filtered.isEmpty)
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: Text('No vendors match this filter.')),
+                ),
+              )
+            else
+              ...filtered.map((v) {
+                final expiryText = v.expiresAt > 0
+                    ? AppFormatters.displayDate(DateTime.fromMillisecondsSinceEpoch(v.expiresAt))
+                    : 'Not set';
+                final badgeColor = !v.isActive
+                    ? AppTheme.dangerRed
+                    : (v.isExpired
+                        ? Colors.deepOrange
+                        : (v.plan == AppConstants.planTrial ? Colors.orange.shade800 : Colors.green.shade700));
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                v.businessName.isNotEmpty ? v.businessName : 'Unnamed Plant',
+                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: badgeColor.withOpacity(0.12),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                v.statusLabel,
+                                style: TextStyle(color: badgeColor, fontWeight: FontWeight.w600, fontSize: 12),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text('Owner: ${v.ownerName} • Code: ${v.plantCode.isNotEmpty ? v.plantCode : '-'}'),
+                        Text('Phone: ${v.phone}${v.email.isNotEmpty ? ' • ${v.email}' : ''}'),
+                        Text('Plan: ${v.planLabel} • Expires: $expiryText (${v.daysRemaining}d left)'),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            OutlinedButton(
+                              onPressed: _busy ? null : () => _extendPlan(v, AppConstants.planTrial, AppConstants.trialDays),
+                              child: const Text('+1M Trial'),
+                            ),
+                            OutlinedButton(
+                              onPressed: _busy ? null : () => _extendPlan(v, AppConstants.plan4M, AppConstants.plan4MDays),
+                              child: const Text('+4M ₹999'),
+                            ),
+                            OutlinedButton(
+                              onPressed: _busy ? null : () => _extendPlan(v, AppConstants.plan12M, AppConstants.plan12MDays),
+                              child: const Text('+12M ₹1,999'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: _busy ? null : () => _toggleBlock(v),
+                              icon: Icon(v.isActive ? Icons.block : Icons.check_circle, size: 16),
+                              label: Text(v.isActive ? 'Block' : 'Unblock'),
+                            ),
+                            TextButton.icon(
+                              onPressed: _busy ? null : () => _removeVendor(v),
+                              icon: Icon(Icons.delete_outline, size: 16, color: AppTheme.dangerRed),
+                              label: Text('Remove', style: TextStyle(color: AppTheme.dangerRed)),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AdminKpi extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color color;
+  const _AdminKpi({required this.label, required this.value, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: color)),
+            ),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+          ],
+        ),
+      ),
+    );
+  }
+}

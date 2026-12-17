@@ -20,40 +20,19 @@ import '../models/vehicle_load_model.dart';
 import '../models/vendor_model.dart';
 import 'demo_water_repository.dart';
 import 'firebase_water_repository.dart';
-import 'saas_service.dart';
 import 'water_repository.dart';
 
-/// Defaults to `true` only for offline widget/unit tests.
-/// Production `main.dart` ALWAYS overrides this to `false`.
 final demoModeProvider = StateProvider<bool>((ref) => true);
 final userRoleProvider = StateProvider<UserRole>((ref) => UserRole.vendor);
 final activeVendorIdProvider = StateProvider<String>((ref) => SeedData.demoVendorId);
-final activeRefIdProvider = StateProvider<String>((ref) => '');
-final activePlantCodeProvider = StateProvider<String>((ref) => '');
+final currentRefIdProvider = StateProvider<String>((ref) => '');
+final plantCodeProvider = StateProvider<String>((ref) => '');
+final subscriptionActiveProvider = StateProvider<bool>((ref) => true);
+final subscriptionExpiresAtProvider = StateProvider<int>((ref) => 0);
 final isAuthenticatedProvider = StateProvider<bool>((ref) => false);
 final onboardingDoneProvider = StateProvider<bool>((ref) => false);
 
-/// `'active' | 'expired' | 'paused' | 'service_paused'`
-final accessStatusProvider = StateProvider<String>((ref) => 'active');
-final accessReasonProvider = StateProvider<String>((ref) => '');
-
 final dataRefreshProvider = StateProvider<int>((ref) => 0);
-
-final saasServiceProvider = Provider<SaasService>((_) => SaasService());
-
-final appConfigProvider = FutureProvider<AppConfigModel>((ref) {
-  final isDemo = ref.watch(demoModeProvider);
-  if (isDemo) {
-    return const AppConfigModel(
-      upiId: 'waterflow@upi',
-      supportWhatsApp: '919999999999',
-      minVersionCode: 1,
-      maintenanceMode: false,
-    );
-  }
-  ref.watch(dataRefreshProvider);
-  return ref.watch(saasServiceProvider).fetchAppConfig();
-});
 
 final waterRepositoryProvider = Provider<WaterRepository>((ref) {
   final isDemo = ref.watch(demoModeProvider);
@@ -67,6 +46,16 @@ final alarmScreenChannelProvider = Provider<AlarmScreenChannel>((_) => AlarmScre
 final pdfBillServiceProvider = Provider<PdfBillService>((_) => PdfBillService());
 final paymentAdapterProvider = Provider<PaymentGatewayAdapter>((_) => UpiIntentPaymentAdapter());
 final csvExportServiceProvider = Provider<CsvExportService>((_) => CsvExportService());
+
+final appConfigProvider = FutureProvider<AppConfigModel>((ref) {
+  ref.watch(dataRefreshProvider);
+  return ref.watch(waterRepositoryProvider).getAppConfig();
+});
+
+final allVendorsProvider = FutureProvider<List<VendorModel>>((ref) {
+  ref.watch(dataRefreshProvider);
+  return ref.watch(waterRepositoryProvider).getAllVendors();
+});
 
 final vendorProvider = FutureProvider<VendorModel>((ref) {
   ref.watch(dataRefreshProvider);

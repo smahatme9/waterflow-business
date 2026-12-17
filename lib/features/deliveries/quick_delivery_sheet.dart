@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/theme/app_theme.dart';
 import '../../core/utils/balance_calculator.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/customer_model.dart';
 import '../../data/models/delivery_model.dart';
 import '../../data/models/enums.dart';
-import '../../data/models/product_model.dart';
 import '../../data/repositories/providers.dart';
 
 class QuickDeliverySheet extends ConsumerStatefulWidget {
@@ -25,7 +23,6 @@ class _QuickDeliverySheetState extends ConsumerState<QuickDeliverySheet> {
   final _rateCtrl = TextEditingController();
   final _paidCtrl = TextEditingController(text: '0');
   bool _rateInitialized = false;
-  bool _saving = false;
 
   @override
   void dispose() {
@@ -34,42 +31,33 @@ class _QuickDeliverySheetState extends ConsumerState<QuickDeliverySheet> {
     super.dispose();
   }
 
-  void _syncRateForProduct(ProductModel product) {
-    final effective = BalanceCalculator.effectiveRate(
-      customer: widget.customer,
-      product: product,
-    );
-    _rateCtrl.text = effective.toStringAsFixed(effective % 1 == 0 ? 0 : 2);
-    _rateInitialized = true;
+  void _syncRate(double effectiveRate) {
+    _rateCtrl.text = effectiveRate.toStringAsFixed(effectiveRate == effectiveRate.roundToDouble() ? 0 : 2);
   }
 
   @override
   Widget build(BuildContext context) {
     final products = ref.watch(productsProvider).valueOrNull ?? [];
-    final product = products.where((p) => p.id == _productId).firstOrNull ??
-        (products.isNotEmpty ? products.first : null);
-
-    if (product != null && !_rateInitialized) {
-      _syncRateForProduct(product);
-    }
-
+    final product = products.where((p) => p.id == _productId).firstOrNull ?? (products.isNotEmpty ? products.first : null);
     final defaultRate = product != null
         ? BalanceCalculator.effectiveRate(customer: widget.customer, product: product)
         : 30.0;
-    final parsedRate = double.tryParse(_rateCtrl.text.trim());
-    final rate = (parsedRate != null && parsedRate >= 0) ? parsedRate : defaultRate;
+
+    if (!_rateInitialized) {
+      _syncRate(defaultRate);
+      _rateInitialized = true;
+    }
+
+    final rate = double.tryParse(_rateCtrl.text.trim()) ?? defaultRate;
     final total = _delivered * rate;
-
-    final parsedPaid = double.tryParse(_paidCtrl.text.trim()) ?? 0.0;
-    final paidAmount = parsedPaid > 0 ? parsedPaid : 0.0;
-
+    final paidAmount = double.tryParse(_paidCtrl.text.trim()) ?? 0.0;
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    final bottomPadding = MediaQuery.of(context).padding.bottom;
+    final navPadding = MediaQuery.of(context).padding.bottom;
 
     return SafeArea(
       top: false,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(16, 16, 16, bottomInset + bottomPadding + 16),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, bottomInset + navPadding + 20),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -89,32 +77,23 @@ class _QuickDeliverySheetState extends ConsumerState<QuickDeliverySheet> {
                       .map((p) => DropdownMenuItem(
                             value: p.id,
                             child: Text(
-                              '${p.name} (₹${p.unitPrice.toStringAsFixed(0)})',
+                              '${p.name} (₹${BalanceCalculator.effectiveRate(customer: widget.customer, product: p).toStringAsFixed(0)})',
                               overflow: TextOverflow.ellipsis,
                             ),
                           ))
                       .toList(),
                   onChanged: (v) {
-                    if (v == null) return;
-                    final next = products.where((p) => p.id == v).firstOrNull;
-                    setState(() {
-                      _productId = v;
-                      if (next != null) _syncRateForProduct(next);
-                    });
+                    if (v != null) {
+                      setState(() {
+                        _productId = v;
+                        final nextProd = products.where((p) => p.id == v).firstOrNull;
+                        if (nextProd != null) {
+                          _syncRate(BalanceCalculator.effectiveRate(customer: widget.customer, product: nextProd));
+                        }
+                      });
+                    }
                   },
                 ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _rateCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(
-                  labelText: 'Rate (₹)',
-                  helperText: widget.customer.customRates.containsKey(product?.id)
-                      ? 'Customer custom rate applied (editable)'
-                      : 'Default SKU rate applied (editable)',
-                ),
-                onChanged: (_) => setState(() {}),
-              ),
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -136,6 +115,17 @@ class _QuickDeliverySheetState extends ConsumerState<QuickDeliverySheet> {
                 ],
               ),
               const SizedBox(height: 12),
+              TextField(
+                controller: _rateCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Rate (₹)',
+                  prefixIcon: Icon(Icons.currency_rupee, size: 18),
+                  helperText: 'Prefilled from customer custom rate (editable)',
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 12),
               SegmentedButton<PaymentMode>(
                 segments: const [
                   ButtonSegment(value: PaymentMode.credit, label: Text('Credit')),
@@ -151,7 +141,7 @@ class _QuickDeliverySheetState extends ConsumerState<QuickDeliverySheet> {
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(
                   labelText: 'Amount Paid (optional, default ₹0)',
-                  prefixText: '₹ ',
+                  prefixIcon: Icon(Icons.payments_outlined, size: 18),
                 ),
                 onChanged: (_) => setState(() {}),
               ),
@@ -162,65 +152,37 @@ class _QuickDeliverySheetState extends ConsumerState<QuickDeliverySheet> {
               ),
               const SizedBox(height: 16),
               FilledButton.icon(
-                onPressed: (product == null || _saving)
+                onPressed: product == null
                     ? null
                     : () async {
-                        setState(() => _saving = true);
-                        try {
-                          final now = DateTime.now();
-                          final effectiveMode = paidAmount > 0 && _mode == PaymentMode.credit
-                              ? PaymentMode.cash
-                              : _mode;
-                          final delivery = DeliveryModel(
-                            id: 'del_${now.millisecondsSinceEpoch}',
-                            customerId: widget.customer.id,
-                            customerName: widget.customer.name,
-                            staffId: ref.read(activeRefIdProvider).isNotEmpty
-                                ? ref.read(activeRefIdProvider)
-                                : ref.read(userRoleProvider).key,
-                            dateKey: AppFormatters.dateKey(now),
-                            items: [
-                              DeliveryItem(
-                                productId: product.id,
-                                productName: product.name,
-                                delivered: _delivered,
-                                emptyReturned: _returned,
-                                rate: rate,
-                              ),
-                            ],
-                            amountPaid: paidAmount,
-                            paymentMode: effectiveMode,
-                            lat: widget.customer.lat,
-                            lng: widget.customer.lng,
-                            timestamp: now.millisecondsSinceEpoch,
-                          );
-                          await ref
-                              .read(waterRepositoryProvider)
-                              .recordDelivery(delivery)
-                              .timeout(const Duration(seconds: 12));
-                          triggerRefresh(ref);
-                          if (context.mounted) Navigator.pop(context);
-                        } catch (e) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                backgroundColor: AppTheme.dangerRed,
-                                content: Text('Could not save delivery: $e'),
-                              ),
-                            );
-                          }
-                        } finally {
-                          if (mounted) setState(() => _saving = false);
-                        }
+                        final now = DateTime.now();
+                        final delivery = DeliveryModel(
+                          id: 'del_${now.millisecondsSinceEpoch}',
+                          customerId: widget.customer.id,
+                          customerName: widget.customer.name,
+                          staffId: ref.read(userRoleProvider).key,
+                          dateKey: AppFormatters.dateKey(now),
+                          items: [
+                            DeliveryItem(
+                              productId: product.id,
+                              productName: product.name,
+                              delivered: _delivered,
+                              emptyReturned: _returned,
+                              rate: rate,
+                            ),
+                          ],
+                          amountPaid: paidAmount > 0 ? paidAmount : 0.0,
+                          paymentMode: paidAmount > 0 ? _mode : PaymentMode.credit,
+                          lat: widget.customer.lat,
+                          lng: widget.customer.lng,
+                          timestamp: now.millisecondsSinceEpoch,
+                        );
+                        await ref.read(waterRepositoryProvider).recordDelivery(delivery);
+                        triggerRefresh(ref);
+                        if (context.mounted) Navigator.pop(context);
                       },
-                icon: _saving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                      )
-                    : const Icon(Icons.check),
-                label: Text(_saving ? 'Saving...' : 'Save Entry'),
+                icon: const Icon(Icons.check),
+                label: const Text('Save Entry'),
               ),
             ],
           ),
@@ -246,7 +208,7 @@ class _CounterBox extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Text(label, style: const TextStyle(fontSize: 12)),
+          Text(label, style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -254,10 +216,7 @@ class _CounterBox extends StatelessWidget {
                 onPressed: value > 0 ? () => onChanged(value - 1) : null,
                 icon: const Icon(Icons.remove_circle_outline),
               ),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text('$value', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              ),
+              Text('$value', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               IconButton(
                 onPressed: () => onChanged(value + 1),
                 icon: const Icon(Icons.add_circle_outline),
