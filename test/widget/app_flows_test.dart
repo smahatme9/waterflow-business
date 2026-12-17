@@ -6,6 +6,7 @@ import 'package:waterflow_business/data/repositories/providers.dart';
 import 'package:waterflow_business/features/auth/auth_screen.dart';
 import 'package:waterflow_business/features/billing/billing_screen.dart';
 import 'package:waterflow_business/features/customers/customer_form_screen.dart';
+import 'package:waterflow_business/features/customers/monthly_card_screen.dart';
 import 'package:waterflow_business/features/dashboard/dashboard_screen.dart';
 import 'package:waterflow_business/features/onboarding/onboarding_screen.dart';
 import 'package:waterflow_business/features/orders/orders_screen.dart';
@@ -123,5 +124,15 @@ void main() {
     expect(find.text('Name is required'), findsOneWidget);
     expect(find.text('Enter a valid phone number'), findsOneWidget);
     expect(find.text('Address is required'), findsOneWidget);
+  });
+
+  testWidgets('MonthlyCardScreen renders calendar grid without overflow', (tester) async {
+    _setPhoneViewport(tester);
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: MonthlyCardScreen(customerId: 'cust_1'))),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

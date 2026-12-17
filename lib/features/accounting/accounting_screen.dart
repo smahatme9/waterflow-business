@@ -17,15 +17,17 @@ class AccountingScreen extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(isIncome ? 'Add Income' : 'Add Expense'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Title')),
-            const SizedBox(height: 8),
-            TextField(controller: catCtrl, decoration: const InputDecoration(labelText: 'Category')),
-            const SizedBox(height: 8),
-            TextField(controller: amtCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount (₹)')),
-          ],
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Title')),
+              const SizedBox(height: 8),
+              TextField(controller: catCtrl, decoration: const InputDecoration(labelText: 'Category')),
+              const SizedBox(height: 8),
+              TextField(controller: amtCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount (₹)')),
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
@@ -69,7 +71,10 @@ class AccountingScreen extends ConsumerWidget {
                     child: Column(
                       children: [
                         const Text('Other Income'),
-                        Text(AppFormatters.currency(income), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.successGreen)),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(AppFormatters.currency(income), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.successGreen)),
+                        ),
                       ],
                     ),
                   ),
@@ -82,7 +87,10 @@ class AccountingScreen extends ConsumerWidget {
                     child: Column(
                       children: [
                         const Text('Total Expense'),
-                        Text(AppFormatters.currency(expense), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.dangerRed)),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(AppFormatters.currency(expense), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.dangerRed)),
+                        ),
                       ],
                     ),
                   ),

@@ -21,9 +21,10 @@ class InventoryScreen extends ConsumerWidget {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
           title: Text(isLoad ? 'Load Vehicle (Morning)' : 'Unload Vehicle (Evening)'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
               DropdownButtonFormField(
                 value: member,
                 decoration: const InputDecoration(labelText: 'Staff'),
@@ -43,7 +44,8 @@ class InventoryScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 8),
               TextField(controller: qtyCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Quantity')),
-            ],
+              ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),

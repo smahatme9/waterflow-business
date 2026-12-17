@@ -14,15 +14,17 @@ class GroupsScreen extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Add Route / Area Group'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Group Name')),
-            const SizedBox(height: 8),
-            TextField(controller: areaCtrl, decoration: const InputDecoration(labelText: 'Area / Landmark')),
-            const SizedBox(height: 8),
-            TextField(controller: rateCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Default Rate (₹)')),
-          ],
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Group Name')),
+              const SizedBox(height: 8),
+              TextField(controller: areaCtrl, decoration: const InputDecoration(labelText: 'Area / Landmark')),
+              const SizedBox(height: 8),
+              TextField(controller: rateCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Default Rate (₹)')),
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
@@ -57,7 +59,7 @@ class GroupsScreen extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Error: $e')),
         data: (groups) => ListView.builder(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
           itemCount: groups.length,
           itemBuilder: (_, i) {
             final g = groups[i];

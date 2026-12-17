@@ -35,9 +35,9 @@ class MonthlyCardScreen extends ConsumerWidget {
         child: GridView.builder(
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: 5,
-            crossAxisSpacing: 8,
-            mainAxisSpacing: 8,
-            childAspectRatio: 0.9,
+            crossAxisSpacing: 6,
+            mainAxisSpacing: 6,
+            mainAxisExtent: 84,
           ),
           itemCount: daysInMonth,
           itemBuilder: (_, idx) {
@@ -46,17 +46,22 @@ class MonthlyCardScreen extends ConsumerWidget {
             final ret = returnedByDay[day] ?? 0;
             final hasEntry = del > 0 || ret > 0;
             return Card(
+              margin: EdgeInsets.zero,
               color: hasEntry ? AppTheme.primaryBlue.withOpacity(0.1) : Colors.white,
               child: Padding(
-                padding: const EdgeInsets.all(6),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text('$day', style: const TextStyle(fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 2),
-                    Text('+$del', style: const TextStyle(fontSize: 11, color: AppTheme.successGreen)),
-                    Text('-$ret', style: const TextStyle(fontSize: 11, color: AppTheme.dangerRed)),
-                  ],
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text('$day', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                      const SizedBox(height: 2),
+                      Text('+$del', style: const TextStyle(fontSize: 11, color: AppTheme.successGreen)),
+                      Text('-$ret', style: const TextStyle(fontSize: 11, color: AppTheme.dangerRed)),
+                    ],
+                  ),
                 ),
               ),
             );

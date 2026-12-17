@@ -27,9 +27,10 @@ class OrdersScreen extends ConsumerWidget {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
           title: const Text('New Water Order'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
               if (role != UserRole.customer) ...[
                 DropdownButtonFormField(
                   value: selectedCustomer,
@@ -53,7 +54,8 @@ class OrdersScreen extends ConsumerWidget {
               TextField(controller: qtyCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Quantity')),
               const SizedBox(height: 8),
               TextField(controller: noteCtrl, decoration: const InputDecoration(labelText: 'Note (Optional)')),
-            ],
+              ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),

@@ -19,9 +19,10 @@ class MaintenanceScreen extends ConsumerWidget {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
           title: const Text('Log Maintenance'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
               DropdownButtonFormField<MaintenanceCategory>(
                 value: category,
                 decoration: const InputDecoration(labelText: 'Category'),
@@ -36,7 +37,8 @@ class MaintenanceScreen extends ConsumerWidget {
               TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Description')),
               const SizedBox(height: 8),
               TextField(controller: costCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cost (₹)')),
-            ],
+              ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
