@@ -1,0 +1,89 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/utils/formatters.dart';
+import '../../data/models/enums.dart';
+import '../../data/models/maintenance_model.dart';
+import '../../data/repositories/providers.dart';
+
+class MaintenanceScreen extends ConsumerWidget {
+  const MaintenanceScreen({super.key});
+
+  Future<void> _addLog(BuildContext context, WidgetRef ref) async {
+    final descCtrl = TextEditingController();
+    final costCtrl = TextEditingController();
+    var category = MaintenanceCategory.plant;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('Log Maintenance'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<MaintenanceCategory>(
+                value: category,
+                decoration: const InputDecoration(labelText: 'Category'),
+                items: MaintenanceCategory.values
+                    .map((c) => DropdownMenuItem(value: c, child: Text(c.label)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => category = v);
+                },
+              ),
+              const SizedBox(height: 8),
+              TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Description')),
+              const SizedBox(height: 8),
+              TextField(controller: costCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cost (₹)')),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+          ],
+        ),
+      ),
+    );
+    if (ok == true && descCtrl.text.trim().isNotEmpty) {
+      await ref.read(waterRepositoryProvider).saveMaintenance(
+            MaintenanceModel(
+              id: 'mnt_${DateTime.now().millisecondsSinceEpoch}',
+              category: category,
+              description: descCtrl.text.trim(),
+              cost: double.tryParse(costCtrl.text.trim()) ?? 0,
+              dateMs: DateTime.now().millisecondsSinceEpoch,
+            ),
+          );
+      triggerRefresh(ref);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final logs = ref.watch(maintenanceProvider).valueOrNull ?? [];
+    return Scaffold(
+      appBar: AppBar(title: const Text('Plant & Vehicle Maintenance')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _addLog(context, ref),
+        icon: const Icon(Icons.build),
+        label: const Text('Add Log'),
+      ),
+      body: ListView.builder(
+        padding: const EdgeInsets.all(16),
+        itemCount: logs.length,
+        itemBuilder: (_, i) {
+          final m = logs[i];
+          return Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading: Icon(m.category == MaintenanceCategory.plant ? Icons.factory : Icons.directions_car),
+              title: Text(m.description, style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text('${m.category.label} • ${AppFormatters.displayDate(DateTime.fromMillisecondsSinceEpoch(m.dateMs))}'),
+              trailing: Text(AppFormatters.currency(m.cost), style: const TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

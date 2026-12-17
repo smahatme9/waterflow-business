@@ -1,0 +1,72 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "vendors": {
+      "$vendorId": {
+        ".read": "auth != null && (auth.uid == $vendorId || root.child('staff').child($vendorId).child(auth.uid).exists())",
+        ".write": "auth != null && auth.uid == $vendorId"
+      }
+    },
+    "staff": {
+      "$vendorId": {
+        ".read": "auth != null && (auth.uid == $vendorId || root.child('staff').child($vendorId).child(auth.uid).exists())",
+        ".write": "auth != null && auth.uid == $vendorId"
+      }
+    },
+    "groups": {
+      "$vendorId": {
+        ".read": "auth != null && (auth.uid == $vendorId || root.child('staff').child($vendorId).child(auth.uid).exists())",
+        ".write": "auth != null && auth.uid == $vendorId"
+      }
+    },
+    "products": {
+      "$vendorId": {
+        ".read": "auth != null",
+        ".write": "auth != null && auth.uid == $vendorId"
+      }
+    },
+    "customers": {
+      "$vendorId": {
+        ".read": "auth != null && (auth.uid == $vendorId || root.child('staff').child($vendorId).child(auth.uid).exists())",
+        "$customerId": {
+          ".read": "auth != null && auth.uid == $customerId",
+          ".write": "auth != null && (auth.uid == $vendorId || root.child('staff').child($vendorId).child(auth.uid).exists())"
+        }
+      }
+    },
+    "deliveries": {
+      "$vendorId": {
+        ".read": "auth != null && (auth.uid == $vendorId || root.child('staff').child($vendorId).child(auth.uid).exists())",
+        ".write": "auth != null && (auth.uid == $vendorId || root.child('staff').child($vendorId).child(auth.uid).exists())"
+      }
+    },
+    "orders": {
+      "$vendorId": {
+        ".read": "auth != null && (auth.uid == $vendorId || root.child('staff').child($vendorId).child(auth.uid).exists())",
+        "$orderId": {
+          ".read": "auth != null && data.child('customerId').val() == auth.uid",
+          ".write": "auth != null && (auth.uid == $vendorId || root.child('staff').child($vendorId).child(auth.uid).exists() || (!data.exists() && newData.child('customerId').val() == auth.uid))"
+        }
+      }
+    },
+    "bills": {
+      "$vendorId": {
+        ".read": "auth != null && (auth.uid == $vendorId || root.child('staff').child($vendorId).child(auth.uid).exists())",
+        ".write": "auth != null && auth.uid == $vendorId"
+      }
+    },
+    "expenses": {
+      "$vendorId": {
+        ".read": "auth != null && auth.uid == $vendorId",
+        ".write": "auth != null && auth.uid == $vendorId"
+      }
+    },
+    "maintenance": {
+      "$vendorId": {
+        ".read": "auth != null && auth.uid == $vendorId",
+        ".write": "auth != null && auth.uid == $vendorId"
+      }
+    }
+  }
+}

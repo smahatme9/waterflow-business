@@ -1,0 +1,186 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/empty_state.dart';
+import '../../data/models/enums.dart';
+import '../../data/models/order_model.dart';
+import '../../data/repositories/providers.dart';
+
+class OrdersScreen extends ConsumerWidget {
+  const OrdersScreen({super.key});
+
+  Future<void> _placeOrderDialog(BuildContext context, WidgetRef ref) async {
+    final customers = ref.read(customersProvider).valueOrNull ?? [];
+    final products = ref.read(productsProvider).valueOrNull ?? [];
+    if (customers.isEmpty || products.isEmpty) return;
+
+    var selectedCustomer = customers.first;
+    var selectedProduct = products.first;
+    final qtyCtrl = TextEditingController(text: '2');
+    final noteCtrl = TextEditingController();
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('New Water Order'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField(
+                value: selectedCustomer,
+                decoration: const InputDecoration(labelText: 'Customer'),
+                items: customers.map((c) => DropdownMenuItem(value: c, child: Text(c.name))).toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => selectedCustomer = v);
+                },
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField(
+                value: selectedProduct,
+                decoration: const InputDecoration(labelText: 'Product'),
+                items: products.map((p) => DropdownMenuItem(value: p, child: Text(p.name))).toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => selectedProduct = v);
+                },
+              ),
+              const SizedBox(height: 8),
+              TextField(controller: qtyCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Quantity')),
+              const SizedBox(height: 8),
+              TextField(controller: noteCtrl, decoration: const InputDecoration(labelText: 'Note (Optional)')),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Place Order')),
+          ],
+        ),
+      ),
+    );
+
+    if (ok == true) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final order = OrderModel(
+        id: 'ord_$now',
+        customerId: selectedCustomer.id,
+        customerName: selectedCustomer.name,
+        customerPhone: selectedCustomer.phone,
+        productId: selectedProduct.id,
+        productName: selectedProduct.name,
+        quantity: int.tryParse(qtyCtrl.text.trim()) ?? 1,
+        status: OrderStatus.pending,
+        scheduledAt: now,
+        createdAt: now,
+        note: noteCtrl.text.trim(),
+      );
+      await ref.read(waterRepositoryProvider).saveOrder(order);
+      triggerRefresh(ref);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ordersAsync = ref.watch(ordersProvider);
+    final staffList = ref.watch(staffProvider).valueOrNull ?? [];
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Orders')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _placeOrderDialog(context, ref),
+        icon: const Icon(Icons.add_shopping_cart),
+        label: const Text('New Order'),
+      ),
+      body: ordersAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(child: Text('Error: $e')),
+        data: (orders) {
+          if (orders.isEmpty) {
+            return const EmptyState(
+              icon: Icons.receipt_long_outlined,
+              title: 'No orders yet',
+              message: 'Tap New Order to create a customer water request.',
+            );
+          }
+          return ListView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
+            itemCount: orders.length,
+            itemBuilder: (_, i) {
+              final o = orders[i];
+              return Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${o.customerName} • ${o.quantity}x ${o.productName}',
+                              style: const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                          Chip(
+                            label: Text(o.status.label, style: const TextStyle(fontSize: 11)),
+                            backgroundColor: o.status == OrderStatus.pending
+                                ? AppTheme.warningAmber.withOpacity(0.15)
+                                : AppTheme.primaryBlue.withOpacity(0.12),
+                          ),
+                        ],
+                      ),
+                      if (o.note.isNotEmpty) Text(o.note, style: TextStyle(color: Colors.grey.shade600)),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          if (o.status == OrderStatus.pending)
+                            FilledButton.tonal(
+                              onPressed: () async {
+                                await ref.read(waterRepositoryProvider).updateOrderStatus(o.id, OrderStatus.accepted);
+                                triggerRefresh(ref);
+                              },
+                              child: const Text('Accept'),
+                            ),
+                          if (o.status == OrderStatus.pending || o.status == OrderStatus.accepted)
+                            OutlinedButton(
+                              onPressed: staffList.isEmpty
+                                  ? null
+                                  : () async {
+                                      await ref.read(waterRepositoryProvider).updateOrderStatus(
+                                            o.id,
+                                            OrderStatus.assigned,
+                                            staffId: staffList.first.id,
+                                          );
+                                      triggerRefresh(ref);
+                                    },
+                              child: Text(staffList.isEmpty ? 'Assign Staff' : 'Assign ${staffList.first.name.split(' ').first}'),
+                            ),
+                          if (o.status != OrderStatus.delivered && o.status != OrderStatus.cancelled)
+                            FilledButton(
+                              onPressed: () async {
+                                await ref.read(waterRepositoryProvider).updateOrderStatus(o.id, OrderStatus.delivered);
+                                triggerRefresh(ref);
+                              },
+                              child: const Text('Mark Delivered'),
+                            ),
+                          IconButton(
+                            tooltip: 'Preview Full-Screen Alarm',
+                            icon: const Icon(Icons.alarm),
+                            onPressed: () => context.push('/alarm/${o.id}'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}

@@ -1,0 +1,274 @@
+import 'package:firebase_database/firebase_database.dart';
+import '../../core/utils/balance_calculator.dart';
+import '../models/bill_model.dart';
+import '../models/customer_model.dart';
+import '../models/delivery_model.dart';
+import '../models/enums.dart';
+import '../models/expense_model.dart';
+import '../models/group_model.dart';
+import '../models/maintenance_model.dart';
+import '../models/order_model.dart';
+import '../models/product_model.dart';
+import '../models/staff_model.dart';
+import '../models/vehicle_load_model.dart';
+import '../models/vendor_model.dart';
+import 'water_repository.dart';
+
+/// Firebase Realtime Database implementation matching `firebase/database.rules.json`.
+class FirebaseWaterRepository implements WaterRepository {
+  FirebaseWaterRepository({
+    required this.vendorId,
+    FirebaseDatabase? database,
+  }) : _db = database ?? FirebaseDatabase.instance;
+
+  @override
+  final String vendorId;
+  final FirebaseDatabase _db;
+
+  DatabaseReference _node(String name) => _db.ref('$name/$vendorId');
+
+  @override
+  Future<VendorModel> getVendor() async {
+    final snap = await _db.ref('vendors/$vendorId').get();
+    if (!snap.exists || snap.value == null) {
+      return VendorModel(
+        id: vendorId,
+        businessName: 'My Water Business',
+        ownerName: 'Owner',
+        phone: '',
+        upiId: '',
+        address: '',
+        state: 'Maharashtra',
+        city: 'Amravati',
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+      );
+    }
+    return VendorModel.fromJson(vendorId, snap.value as Map<dynamic, dynamic>);
+  }
+
+  @override
+  Future<void> saveVendor(VendorModel vendor) =>
+      _db.ref('vendors/$vendorId').set(vendor.toJson());
+
+  @override
+  Future<List<ProductModel>> getProducts() async {
+    final snap = await _node('products').get();
+    if (!snap.exists || snap.value is! Map) return [];
+    final map = snap.value as Map<dynamic, dynamic>;
+    return map.entries
+        .map((e) => ProductModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>))
+        .toList();
+  }
+
+  @override
+  Future<void> saveProduct(ProductModel product) =>
+      _node('products').child(product.id).set(product.toJson());
+
+  @override
+  Future<List<GroupModel>> getGroups() async {
+    final snap = await _node('groups').get();
+    if (!snap.exists || snap.value is! Map) return [];
+    final map = snap.value as Map<dynamic, dynamic>;
+    return map.entries
+        .map((e) => GroupModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>))
+        .toList();
+  }
+
+  @override
+  Future<void> saveGroup(GroupModel group) =>
+      _node('groups').child(group.id).set(group.toJson());
+
+  @override
+  Future<void> deleteGroup(String groupId) => _node('groups').child(groupId).remove();
+
+  @override
+  Future<List<StaffModel>> getStaff() async {
+    final snap = await _node('staff').get();
+    if (!snap.exists || snap.value is! Map) return [];
+    final map = snap.value as Map<dynamic, dynamic>;
+    return map.entries
+        .map((e) => StaffModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>))
+        .toList();
+  }
+
+  @override
+  Future<void> saveStaff(StaffModel staff) =>
+      _node('staff').child(staff.id).set(staff.toJson());
+
+  @override
+  Future<void> deleteStaff(String staffId) => _node('staff').child(staffId).remove();
+
+  @override
+  Future<List<CustomerModel>> getCustomers() async {
+    final snap = await _node('customers').get();
+    if (!snap.exists || snap.value is! Map) return [];
+    final map = snap.value as Map<dynamic, dynamic>;
+    return map.entries
+        .map((e) => CustomerModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>))
+        .toList();
+  }
+
+  @override
+  Future<void> saveCustomer(CustomerModel customer) =>
+      _node('customers').child(customer.id).set(customer.toJson());
+
+  @override
+  Future<void> deleteCustomer(String customerId) =>
+      _node('customers').child(customerId).remove();
+
+  @override
+  Future<List<DeliveryModel>> getDeliveries({String? dateKey, String? customerId}) async {
+    final ref = dateKey != null ? _node('deliveries').child(dateKey) : _node('deliveries');
+    final snap = await ref.get();
+    if (!snap.exists || snap.value is! Map) return [];
+    final results = <DeliveryModel>[];
+    final map = snap.value as Map<dynamic, dynamic>;
+    if (dateKey != null) {
+      for (final entry in map.entries) {
+        if (entry.value is Map) {
+          results.add(DeliveryModel.fromJson(entry.key.toString(), entry.value as Map<dynamic, dynamic>));
+        }
+      }
+    } else {
+      for (final dayEntry in map.entries) {
+        if (dayEntry.value is Map) {
+          final dayMap = dayEntry.value as Map<dynamic, dynamic>;
+          for (final entry in dayMap.entries) {
+            if (entry.value is Map) {
+              results.add(DeliveryModel.fromJson(entry.key.toString(), entry.value as Map<dynamic, dynamic>));
+            }
+          }
+        }
+      }
+    }
+    final filtered = customerId == null
+        ? results
+        : results.where((d) => d.customerId == customerId).toList();
+    filtered.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    return filtered;
+  }
+
+  @override
+  Future<void> recordDelivery(DeliveryModel delivery) async {
+    await _node('deliveries').child(delivery.dateKey).child(delivery.id).set(delivery.toJson());
+    final custSnap = await _node('customers').child(delivery.customerId).get();
+    if (custSnap.exists && custSnap.value is Map) {
+      final customer = CustomerModel.fromJson(delivery.customerId, custSnap.value as Map<dynamic, dynamic>);
+      await saveCustomer(BalanceCalculator.applyDelivery(customer, delivery));
+    }
+    final products = await getProducts();
+    for (final item in delivery.items) {
+      final match = products.where((p) => p.id == item.productId).toList();
+      if (match.isNotEmpty) {
+        await saveProduct(BalanceCalculator.applyDeliveryToInventory(match.first, item));
+      }
+    }
+  }
+
+  @override
+  Future<void> deleteDelivery(DeliveryModel delivery) async {
+    await _node('deliveries').child(delivery.dateKey).child(delivery.id).remove();
+    final custSnap = await _node('customers').child(delivery.customerId).get();
+    if (custSnap.exists && custSnap.value is Map) {
+      final customer = CustomerModel.fromJson(delivery.customerId, custSnap.value as Map<dynamic, dynamic>);
+      await saveCustomer(BalanceCalculator.revertDelivery(customer, delivery));
+    }
+    final products = await getProducts();
+    for (final item in delivery.items) {
+      final match = products.where((p) => p.id == item.productId).toList();
+      if (match.isNotEmpty) {
+        await saveProduct(BalanceCalculator.revertDeliveryFromInventory(match.first, item));
+      }
+    }
+  }
+
+  @override
+  Future<List<OrderModel>> getOrders() async {
+    final snap = await _node('orders').get();
+    if (!snap.exists || snap.value is! Map) return [];
+    final map = snap.value as Map<dynamic, dynamic>;
+    final list = map.entries
+        .map((e) => OrderModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>))
+        .toList();
+    list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return list;
+  }
+
+  @override
+  Future<void> saveOrder(OrderModel order) =>
+      _node('orders').child(order.id).set(order.toJson());
+
+  @override
+  Future<void> updateOrderStatus(String orderId, OrderStatus status, {String? staffId}) async {
+    final updates = <String, Object?>{'status': status.key};
+    if (staffId != null) updates['assignedStaffId'] = staffId;
+    await _node('orders').child(orderId).update(updates);
+  }
+
+  @override
+  Future<List<BillModel>> getBills() async {
+    final snap = await _node('bills').get();
+    if (!snap.exists || snap.value is! Map) return [];
+    final map = snap.value as Map<dynamic, dynamic>;
+    final list = map.entries
+        .map((e) => BillModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>))
+        .toList();
+    list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return list;
+  }
+
+  @override
+  Future<void> saveBill(BillModel bill) =>
+      _node('bills').child(bill.id).set(bill.toJson());
+
+  @override
+  Future<List<ExpenseModel>> getExpenses() async {
+    final snap = await _node('expenses').get();
+    if (!snap.exists || snap.value is! Map) return [];
+    final map = snap.value as Map<dynamic, dynamic>;
+    final list = map.entries
+        .map((e) => ExpenseModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>))
+        .toList();
+    list.sort((a, b) => b.dateMs.compareTo(a.dateMs));
+    return list;
+  }
+
+  @override
+  Future<void> saveExpense(ExpenseModel expense) =>
+      _node('expenses').child(expense.id).set(expense.toJson());
+
+  @override
+  Future<void> deleteExpense(String expenseId) => _node('expenses').child(expenseId).remove();
+
+  @override
+  Future<List<MaintenanceModel>> getMaintenanceLogs() async {
+    final snap = await _node('maintenance').get();
+    if (!snap.exists || snap.value is! Map) return [];
+    final map = snap.value as Map<dynamic, dynamic>;
+    final list = map.entries
+        .map((e) => MaintenanceModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>))
+        .toList();
+    list.sort((a, b) => b.dateMs.compareTo(a.dateMs));
+    return list;
+  }
+
+  @override
+  Future<void> saveMaintenance(MaintenanceModel log) =>
+      _node('maintenance').child(log.id).set(log.toJson());
+
+  @override
+  Future<List<VehicleLoadModel>> getVehicleLoads() async {
+    final snap = await _node('vehicleLoads').get();
+    if (!snap.exists || snap.value is! Map) return [];
+    final map = snap.value as Map<dynamic, dynamic>;
+    final list = map.entries
+        .map((e) => VehicleLoadModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>))
+        .toList();
+    list.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    return list;
+  }
+
+  @override
+  Future<void> saveVehicleLoad(VehicleLoadModel load) =>
+      _node('vehicleLoads').child(load.id).set(load.toJson());
+}
