@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1070789787040",
+    "project_id": "waterflow-plant",
+    "storage_bucket": "waterflow-plant.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1070789787040:android:707bac503aa804e44cf8c5",
+        "android_client_info": {
+          "package_name": "com.waterflow.business"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDxwbrKwvmQL-aLuqYoLtEhwi0MQoWRdag"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
