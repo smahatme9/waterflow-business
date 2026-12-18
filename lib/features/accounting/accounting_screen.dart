@@ -10,57 +10,30 @@ class AccountingScreen extends ConsumerWidget {
   const AccountingScreen({super.key});
 
   Future<void> _addEntry(BuildContext context, WidgetRef ref, {required bool isIncome}) async {
-    final titleCtrl = TextEditingController();
-    final catCtrl = TextEditingController(text: isIncome ? 'Bulk Order' : 'Operations');
-    final amtCtrl = TextEditingController();
-    try {
-    final ok = await showDialog<bool>(
+    final result = await showDialog<_AccountingEntryResult>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(isIncome ? 'Add Income' : 'Add Expense'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Title')),
-              const SizedBox(height: 8),
-              TextField(controller: catCtrl, decoration: const InputDecoration(labelText: 'Category')),
-              const SizedBox(height: 8),
-              TextField(controller: amtCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount (₹)')),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
-        ],
-      ),
+      builder: (_) => _AccountingEntryDialog(isIncome: isIncome),
     );
-    if (ok == true && titleCtrl.text.trim().isNotEmpty) {
-      try {
-        await ref.read(waterRepositoryProvider).saveExpense(
-              ExpenseModel(
-                id: 'exp_${DateTime.now().millisecondsSinceEpoch}',
-                title: titleCtrl.text.trim(),
-                category: catCtrl.text.trim(),
-                amount: double.tryParse(amtCtrl.text.trim()) ?? 0,
-                isIncome: isIncome,
-                dateMs: DateTime.now().millisecondsSinceEpoch,
-              ),
-            );
-        triggerRefresh(ref);
-      } catch (e) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not save entry: $e')),
+    if (result == null || !context.mounted || result.title.isEmpty) return;
+
+    try {
+      await ref.read(waterRepositoryProvider).saveExpense(
+            ExpenseModel(
+              id: 'exp_${DateTime.now().millisecondsSinceEpoch}',
+              title: result.title,
+              category: result.category,
+              amount: result.amount,
+              isIncome: isIncome,
+              dateMs: DateTime.now().millisecondsSinceEpoch,
+            ),
           );
-        }
+      if (context.mounted) triggerRefresh(ref);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not save entry: $e')),
+        );
       }
-    }
-    } finally {
-      titleCtrl.dispose();
-      catCtrl.dispose();
-      amtCtrl.dispose();
     }
   }
 
@@ -155,7 +128,7 @@ class AccountingScreen extends ConsumerWidget {
                       onPressed: () async {
                         try {
                           await ref.read(waterRepositoryProvider).deleteExpense(e.id);
-                          triggerRefresh(ref);
+                          if (context.mounted) triggerRefresh(ref);
                         } catch (err) {
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
@@ -171,6 +144,82 @@ class AccountingScreen extends ConsumerWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+class _AccountingEntryResult {
+  final String title;
+  final String category;
+  final double amount;
+  const _AccountingEntryResult({
+    required this.title,
+    required this.category,
+    required this.amount,
+  });
+}
+
+class _AccountingEntryDialog extends StatefulWidget {
+  final bool isIncome;
+  const _AccountingEntryDialog({required this.isIncome});
+
+  @override
+  State<_AccountingEntryDialog> createState() => _AccountingEntryDialogState();
+}
+
+class _AccountingEntryDialogState extends State<_AccountingEntryDialog> {
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _catCtrl;
+  late final TextEditingController _amtCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleCtrl = TextEditingController();
+    _catCtrl = TextEditingController(text: widget.isIncome ? 'Bulk Order' : 'Operations');
+    _amtCtrl = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _catCtrl.dispose();
+    _amtCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.isIncome ? 'Add Income' : 'Add Expense'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: _titleCtrl, decoration: const InputDecoration(labelText: 'Title')),
+            const SizedBox(height: 8),
+            TextField(controller: _catCtrl, decoration: const InputDecoration(labelText: 'Category')),
+            const SizedBox(height: 8),
+            TextField(controller: _amtCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount (₹)')),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: () {
+            Navigator.pop(
+              context,
+              _AccountingEntryResult(
+                title: _titleCtrl.text.trim(),
+                category: _catCtrl.text.trim(),
+                amount: double.tryParse(_amtCtrl.text.trim()) ?? 0,
+              ),
+            );
+          },
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

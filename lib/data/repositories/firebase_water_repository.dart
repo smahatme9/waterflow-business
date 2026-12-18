@@ -430,9 +430,45 @@ class FirebaseWaterRepository implements WaterRepository {
         .toList();
   }
 
+  /// Builds the partial RTDB update map for editing a product SKU without
+  /// overwriting unrelated fields or clobbering concurrent `stockInUse`
+  /// updates when `stockInUse` was not explicitly edited (BUG-E0-2).
+  static Map<String, Object?> productEditUpdateMap({
+    required double unitPrice,
+    required int stockTotal,
+    required int stockDamaged,
+    int? stockInUse,
+  }) =>
+      {
+        'unitPrice': unitPrice,
+        'stockTotal': stockTotal,
+        'stockDamaged': stockDamaged,
+        if (stockInUse != null) 'stockInUse': stockInUse,
+      };
+
   @override
   Future<void> saveProduct(ProductModel product) =>
       _node('products').child(product.id).set(product.toJson()).timeout(_timeout);
+
+  @override
+  Future<void> updateProductFields(
+    String productId, {
+    required double unitPrice,
+    required int stockTotal,
+    required int stockDamaged,
+    int? stockInUse,
+  }) =>
+      _node('products')
+          .child(productId)
+          .update(
+            productEditUpdateMap(
+              unitPrice: unitPrice,
+              stockTotal: stockTotal,
+              stockDamaged: stockDamaged,
+              stockInUse: stockInUse,
+            ),
+          )
+          .timeout(_timeout);
 
   @override
   Future<List<GroupModel>> getGroups() async {

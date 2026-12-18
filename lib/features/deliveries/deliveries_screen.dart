@@ -36,92 +36,17 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
   bool _busy = false;
 
   Future<void> _pickCustomerAndDeliver(List<CustomerModel> customers) async {
-    final searchCtrl = TextEditingController();
-    CustomerModel? chosen;
-    try {
-      chosen = await showDialog<CustomerModel>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setLocal) {
-            final filtered = DeliveriesScreen.filterCustomersForQuery(
-              customers,
-              searchCtrl.text,
-            );
-            return AlertDialog(
-              title: const Text('Select Customer'),
-              content: SizedBox(
-                width: double.maxFinite,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: searchCtrl,
-                      autofocus: false,
-                      decoration: InputDecoration(
-                        hintText: 'Search by name or phone...',
-                        prefixIcon: const Icon(Icons.search),
-                        suffixIcon: searchCtrl.text.isNotEmpty
-                            ? IconButton(
-                                tooltip: 'Clear search',
-                                icon: const Icon(Icons.close, size: 18),
-                                onPressed: () {
-                                  searchCtrl.clear();
-                                  setLocal(() {});
-                                },
-                              )
-                            : null,
-                        isDense: true,
-                      ),
-                      onChanged: (_) => setLocal(() {}),
-                    ),
-                    const SizedBox(height: 8),
-                    Flexible(
-                      child: filtered.isEmpty
-                          ? const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 20),
-                              child: Text('No matching customers found.'),
-                            )
-                          : ListView.builder(
-                              shrinkWrap: true,
-                              itemCount: filtered.length,
-                              itemBuilder: (_, idx) {
-                                final c = filtered[idx];
-                                return ListTile(
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                                  title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                                  subtitle: Text(
-                                    '${c.phone} • ${c.address} • Jars: ${c.totalJarsInUse}',
-                                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                                  ),
-                                  onTap: () => Navigator.pop(ctx, c),
-                                );
-                              },
-                            ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('Cancel'),
-                ),
-              ],
-            );
-          },
-        ),
-      );
-    } finally {
-      searchCtrl.dispose();
-    }
-    if (chosen != null && mounted) {
-      showModalBottomSheet<bool>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (_) => QuickDeliverySheet(customer: chosen!),
-      );
-    }
+    final chosen = await showDialog<CustomerModel>(
+      context: context,
+      builder: (_) => _CustomerPickerDialog(customers: customers),
+    );
+    if (chosen == null || !mounted) return;
+    showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => QuickDeliverySheet(customer: chosen),
+    );
   }
 
   Future<void> _confirmAndDelete(DeliveryModel d) async {
@@ -224,6 +149,100 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
           );
         },
       ),
+    );
+  }
+}
+
+
+class _CustomerPickerDialog extends StatefulWidget {
+  final List<CustomerModel> customers;
+  const _CustomerPickerDialog({required this.customers});
+
+  @override
+  State<_CustomerPickerDialog> createState() => _CustomerPickerDialogState();
+}
+
+class _CustomerPickerDialogState extends State<_CustomerPickerDialog> {
+  late final TextEditingController _searchCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchCtrl = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filtered = DeliveriesScreen.filterCustomersForQuery(
+      widget.customers,
+      _searchCtrl.text,
+    );
+    return AlertDialog(
+      title: const Text('Select Customer'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _searchCtrl,
+              autofocus: false,
+              decoration: InputDecoration(
+                hintText: 'Search by name or phone...',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _searchCtrl.text.isNotEmpty
+                    ? IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.close, size: 18),
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          setState(() {});
+                        },
+                      )
+                    : null,
+                isDense: true,
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 8),
+            Flexible(
+              child: filtered.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 20),
+                      child: Text('No matching customers found.'),
+                    )
+                  : ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: filtered.length,
+                      itemBuilder: (_, idx) {
+                        final c = filtered[idx];
+                        return ListTile(
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                          title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                          subtitle: Text(
+                            '${c.phone} • ${c.address} • Jars: ${c.totalJarsInUse}',
+                            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                          ),
+                          onTap: () => Navigator.pop(context, c),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+      ],
     );
   }
 }

@@ -125,132 +125,16 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
   }
 
   Future<void> _showAddVendorDialog() async {
-    final nameCtrl = TextEditingController();
-    final ownerCtrl = TextEditingController();
-    final phoneCtrl = TextEditingController();
-    final emailCtrl = TextEditingController();
-    final passCtrl = TextEditingController();
-    final codeCtrl = TextEditingController(text: 'WF${DateTime.now().millisecondsSinceEpoch % 900 + 100}');
-    String selectedPlan = AppConstants.planTrial;
-    bool obscurePass = true;
-    String? dialogError;
-    try {
-    final ok = await showDialog<bool>(
+    final result = await showDialog<_AddVendorResult>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('Add Vendor'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(labelText: 'Plant / Business Name *'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: ownerCtrl,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(labelText: 'Owner Name'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: phoneCtrl,
-                  keyboardType: TextInputType.phone,
-                  maxLength: 10,
-                  decoration: const InputDecoration(
-                    labelText: '10-digit Mobile Number *',
-                    prefixText: '+91 ',
-                    counterText: '',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: emailCtrl,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(labelText: 'Login Email Address *'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: passCtrl,
-                  obscureText: obscurePass,
-                  decoration: InputDecoration(
-                    labelText: 'Login Password (min 6 chars) *',
-                    suffixIcon: IconButton(
-                      icon: Icon(obscurePass ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                      onPressed: () => setLocal(() => obscurePass = !obscurePass),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: codeCtrl,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(labelText: 'Plant Code'),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  value: selectedPlan,
-                  decoration: const InputDecoration(labelText: 'Initial Plan'),
-                  items: const [
-                    DropdownMenuItem(value: AppConstants.planTrial, child: Text('1 Month Trial (30 days)', overflow: TextOverflow.ellipsis)),
-                    DropdownMenuItem(value: AppConstants.plan4M, child: Text('4 Months — ₹999 (120 days)', overflow: TextOverflow.ellipsis)),
-                    DropdownMenuItem(value: AppConstants.plan12M, child: Text('12 Months — ₹1,999 (365 days)', overflow: TextOverflow.ellipsis)),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setLocal(() => selectedPlan = v);
-                  },
-                ),
-                if (dialogError != null) ...[
-                  const SizedBox(height: 8),
-                  Text(dialogError!, style: const TextStyle(color: AppTheme.dangerRed, fontSize: 12)),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () {
-                final digits = phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
-                final email = emailCtrl.text.trim();
-                final pass = passCtrl.text;
-                if (nameCtrl.text.trim().isEmpty) {
-                  setLocal(() => dialogError = 'Plant name is required.');
-                  return;
-                }
-                if (digits.length != 10) {
-                  setLocal(() => dialogError = 'Enter a valid 10-digit mobile number.');
-                  return;
-                }
-                if (email.isEmpty || !email.contains('@')) {
-                  setLocal(() => dialogError = 'Enter a valid email address.');
-                  return;
-                }
-                if (pass.length < 6) {
-                  setLocal(() => dialogError = 'Password must be at least 6 characters.');
-                  return;
-                }
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('Create Vendor'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => const _AddVendorDialog(),
     );
+    if (result == null || !mounted) return;
 
-    if (ok != true) return;
-
-    final rawDigits = phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
-    final digits = rawDigits.length > 10 ? rawDigits.substring(rawDigits.length - 10) : rawDigits;
-    final formattedPhone = '+91$digits';
-    final normalizedPhone = AppFormatters.normalizePhone(digits);
-    final email = emailCtrl.text.trim();
-    final password = passCtrl.text;
+    final formattedPhone = '+91${result.phoneDigits}';
+    final normalizedPhone = AppFormatters.normalizePhone(result.phoneDigits);
+    final email = result.email;
+    final password = result.password;
 
     // Duplicate check against existing vendors before creating Firebase Auth account
     final existingVendors = ref.read(allVendorsProvider).valueOrNull ?? [];
@@ -283,22 +167,22 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
           );
 
       final now = DateTime.now().millisecondsSinceEpoch;
-      final days = selectedPlan == AppConstants.plan12M
+      final days = result.selectedPlan == AppConstants.plan12M
           ? AppConstants.plan12MDays
-          : (selectedPlan == AppConstants.plan4M ? AppConstants.plan4MDays : AppConstants.trialDays);
+          : (result.selectedPlan == AppConstants.plan4M ? AppConstants.plan4MDays : AppConstants.trialDays);
 
       final vendor = VendorModel(
         id: realUid,
-        businessName: nameCtrl.text.trim(),
-        ownerName: ownerCtrl.text.trim().isEmpty ? nameCtrl.text.trim() : ownerCtrl.text.trim(),
+        businessName: result.businessName,
+        ownerName: result.ownerName.isEmpty ? result.businessName : result.ownerName,
         phone: formattedPhone,
         email: email,
-        plantCode: codeCtrl.text.trim().toUpperCase(),
+        plantCode: result.plantCode,
         upiId: '',
         address: '',
         state: 'Maharashtra',
         city: 'Amravati',
-        plan: selectedPlan,
+        plan: result.selectedPlan,
         isActive: true,
         subscriptionStatus: 'active',
         startedAt: now,
@@ -309,9 +193,8 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
       final repo = ref.read(waterRepositoryProvider);
       await repo.saveVendorById(vendor);
       await repo.claimTrialPhone(normalizedPhone);
-      triggerRefresh(ref);
-
       if (mounted) {
+        triggerRefresh(ref);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Vendor "${vendor.businessName}" created! Login ready with $email.')),
         );
@@ -325,65 +208,18 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-    } finally {
-      nameCtrl.dispose();
-      ownerCtrl.dispose();
-      phoneCtrl.dispose();
-      emailCtrl.dispose();
-      passCtrl.dispose();
-      codeCtrl.dispose();
-    }
   }
 
   Future<void> _showAppConfigDialog(AppConfigModel current) async {
-    final upiCtrl = TextEditingController(text: current.upiId);
-    final waCtrl = TextEditingController(text: current.supportWhatsApp);
-    final verCtrl = TextEditingController(text: '${current.minVersionCode}');
-    bool maint = current.maintenanceMode;
-    try {
-    final ok = await showDialog<bool>(
+    final updated = await showDialog<AppConfigModel>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('App Config'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(controller: upiCtrl, decoration: const InputDecoration(labelText: 'Admin UPI ID')),
-                const SizedBox(height: 8),
-                TextField(controller: waCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Support WhatsApp (91...)')),
-                const SizedBox(height: 8),
-                TextField(controller: verCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Min Version Code')),
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Maintenance Mode'),
-                  value: maint,
-                  onChanged: (v) => setLocal(() => maint = v),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
-          ],
-        ),
-      ),
+      builder: (_) => _AppConfigDialog(current: current),
     );
-    if (ok != true) return;
+    if (updated == null || !mounted) return;
     try {
-      await ref.read(waterRepositoryProvider).saveAppConfig(
-            AppConfigModel(
-              upiId: upiCtrl.text.trim(),
-              supportWhatsApp: waCtrl.text.trim(),
-              minVersionCode: int.tryParse(verCtrl.text.trim()) ?? current.minVersionCode,
-              maintenanceMode: maint,
-            ),
-          );
-      triggerRefresh(ref);
+      await ref.read(waterRepositoryProvider).saveAppConfig(updated);
       if (mounted) {
+        triggerRefresh(ref);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('App config saved.')),
         );
@@ -394,11 +230,6 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
           SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Save failed: $e')),
         );
       }
-    }
-    } finally {
-      upiCtrl.dispose();
-      waCtrl.dispose();
-      verCtrl.dispose();
     }
   }
 
@@ -654,6 +485,261 @@ class _AdminKpi extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+
+class _AddVendorResult {
+  final String businessName;
+  final String ownerName;
+  final String phoneDigits;
+  final String email;
+  final String password;
+  final String plantCode;
+  final String selectedPlan;
+  const _AddVendorResult({
+    required this.businessName,
+    required this.ownerName,
+    required this.phoneDigits,
+    required this.email,
+    required this.password,
+    required this.plantCode,
+    required this.selectedPlan,
+  });
+}
+
+class _AddVendorDialog extends StatefulWidget {
+  const _AddVendorDialog();
+
+  @override
+  State<_AddVendorDialog> createState() => _AddVendorDialogState();
+}
+
+class _AddVendorDialogState extends State<_AddVendorDialog> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _ownerCtrl;
+  late final TextEditingController _phoneCtrl;
+  late final TextEditingController _emailCtrl;
+  late final TextEditingController _passCtrl;
+  late final TextEditingController _codeCtrl;
+  String _selectedPlan = AppConstants.planTrial;
+  bool _obscurePass = true;
+  String? _dialogError;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController();
+    _ownerCtrl = TextEditingController();
+    _phoneCtrl = TextEditingController();
+    _emailCtrl = TextEditingController();
+    _passCtrl = TextEditingController();
+    _codeCtrl = TextEditingController(
+      text: 'WF${DateTime.now().millisecondsSinceEpoch % 900 + 100}',
+    );
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _ownerCtrl.dispose();
+    _phoneCtrl.dispose();
+    _emailCtrl.dispose();
+    _passCtrl.dispose();
+    _codeCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final rawDigits = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+    final digits = rawDigits.length > 10 ? rawDigits.substring(rawDigits.length - 10) : rawDigits;
+    final email = _emailCtrl.text.trim();
+    final pass = _passCtrl.text;
+    if (_nameCtrl.text.trim().isEmpty) {
+      setState(() => _dialogError = 'Plant name is required.');
+      return;
+    }
+    if (digits.length != 10) {
+      setState(() => _dialogError = 'Enter a valid 10-digit mobile number.');
+      return;
+    }
+    if (email.isEmpty || !email.contains('@')) {
+      setState(() => _dialogError = 'Enter a valid email address.');
+      return;
+    }
+    if (pass.length < 6) {
+      setState(() => _dialogError = 'Password must be at least 6 characters.');
+      return;
+    }
+    Navigator.pop(
+      context,
+      _AddVendorResult(
+        businessName: _nameCtrl.text.trim(),
+        ownerName: _ownerCtrl.text.trim(),
+        phoneDigits: digits,
+        email: email,
+        password: pass,
+        plantCode: _codeCtrl.text.trim().toUpperCase(),
+        selectedPlan: _selectedPlan,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add Vendor'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _nameCtrl,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Plant / Business Name *'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _ownerCtrl,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Owner Name'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _phoneCtrl,
+              keyboardType: TextInputType.phone,
+              maxLength: 10,
+              decoration: const InputDecoration(
+                labelText: '10-digit Mobile Number *',
+                prefixText: '+91 ',
+                counterText: '',
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _emailCtrl,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(labelText: 'Login Email Address *'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _passCtrl,
+              obscureText: _obscurePass,
+              decoration: InputDecoration(
+                labelText: 'Login Password (min 6 chars) *',
+                suffixIcon: IconButton(
+                  icon: Icon(_obscurePass ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                  onPressed: () => setState(() => _obscurePass = !_obscurePass),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _codeCtrl,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(labelText: 'Plant Code'),
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              value: _selectedPlan,
+              decoration: const InputDecoration(labelText: 'Initial Plan'),
+              items: const [
+                DropdownMenuItem(value: AppConstants.planTrial, child: Text('1 Month Trial (30 days)', overflow: TextOverflow.ellipsis)),
+                DropdownMenuItem(value: AppConstants.plan4M, child: Text('4 Months — ₹999 (120 days)', overflow: TextOverflow.ellipsis)),
+                DropdownMenuItem(value: AppConstants.plan12M, child: Text('12 Months — ₹1,999 (365 days)', overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _selectedPlan = v);
+              },
+            ),
+            if (_dialogError != null) ...[
+              const SizedBox(height: 8),
+              Text(_dialogError!, style: const TextStyle(color: AppTheme.dangerRed, fontSize: 12)),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: _submit, child: const Text('Create Vendor')),
+      ],
+    );
+  }
+}
+
+class _AppConfigDialog extends StatefulWidget {
+  final AppConfigModel current;
+  const _AppConfigDialog({required this.current});
+
+  @override
+  State<_AppConfigDialog> createState() => _AppConfigDialogState();
+}
+
+class _AppConfigDialogState extends State<_AppConfigDialog> {
+  late final TextEditingController _upiCtrl;
+  late final TextEditingController _waCtrl;
+  late final TextEditingController _verCtrl;
+  late bool _maint;
+
+  @override
+  void initState() {
+    super.initState();
+    _upiCtrl = TextEditingController(text: widget.current.upiId);
+    _waCtrl = TextEditingController(text: widget.current.supportWhatsApp);
+    _verCtrl = TextEditingController(text: '${widget.current.minVersionCode}');
+    _maint = widget.current.maintenanceMode;
+  }
+
+  @override
+  void dispose() {
+    _upiCtrl.dispose();
+    _waCtrl.dispose();
+    _verCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('App Config'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: _upiCtrl, decoration: const InputDecoration(labelText: 'Admin UPI ID')),
+            const SizedBox(height: 8),
+            TextField(controller: _waCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Support WhatsApp (91...)')),
+            const SizedBox(height: 8),
+            TextField(controller: _verCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Min Version Code')),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Maintenance Mode'),
+              value: _maint,
+              onChanged: (v) => setState(() => _maint = v),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: () {
+            Navigator.pop(
+              context,
+              AppConfigModel(
+                upiId: _upiCtrl.text.trim(),
+                supportWhatsApp: _waCtrl.text.trim(),
+                minVersionCode: int.tryParse(_verCtrl.text.trim()) ?? widget.current.minVersionCode,
+                maintenanceMode: _maint,
+              ),
+            );
+          },
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

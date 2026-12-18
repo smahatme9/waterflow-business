@@ -10,70 +10,29 @@ class MaintenanceScreen extends ConsumerWidget {
   const MaintenanceScreen({super.key});
 
   Future<void> _addLog(BuildContext context, WidgetRef ref) async {
-    final descCtrl = TextEditingController();
-    final costCtrl = TextEditingController();
-    var category = MaintenanceCategory.plant;
-    try {
-    final ok = await showDialog<bool>(
+    final result = await showDialog<_AddMaintenanceResult>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          title: const Text('Log Maintenance'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<MaintenanceCategory>(
-                  isExpanded: true,
-                  value: category,
-                  decoration: const InputDecoration(labelText: 'Category'),
-                  items: MaintenanceCategory.values
-                      .map((c) => DropdownMenuItem(
-                            value: c,
-                            child: Text(c.label, overflow: TextOverflow.ellipsis),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => category = v);
-                  },
-                ),
-                const SizedBox(height: 8),
-                TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Description')),
-                const SizedBox(height: 8),
-                TextField(controller: costCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cost (₹)')),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
-          ],
-        ),
-      ),
+      builder: (_) => const _AddMaintenanceDialog(),
     );
-    if (ok == true && descCtrl.text.trim().isNotEmpty) {
-      try {
-        await ref.read(waterRepositoryProvider).saveMaintenance(
-              MaintenanceModel(
-                id: 'mnt_${DateTime.now().millisecondsSinceEpoch}',
-                category: category,
-                description: descCtrl.text.trim(),
-                cost: double.tryParse(costCtrl.text.trim()) ?? 0,
-                dateMs: DateTime.now().millisecondsSinceEpoch,
-              ),
-            );
-        triggerRefresh(ref);
-      } catch (e) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not save maintenance log: $e')),
+    if (result == null || !context.mounted || result.description.isEmpty) return;
+
+    try {
+      await ref.read(waterRepositoryProvider).saveMaintenance(
+            MaintenanceModel(
+              id: 'mnt_${DateTime.now().millisecondsSinceEpoch}',
+              category: result.category,
+              description: result.description,
+              cost: result.cost,
+              dateMs: DateTime.now().millisecondsSinceEpoch,
+            ),
           );
-        }
+      if (context.mounted) triggerRefresh(ref);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not save maintenance log: $e')),
+        );
       }
-    }
-    } finally {
-      descCtrl.dispose();
-      costCtrl.dispose();
     }
   }
 
@@ -108,7 +67,7 @@ class MaintenanceScreen extends ConsumerWidget {
                     onPressed: () async {
                       try {
                         await ref.read(waterRepositoryProvider).deleteMaintenance(m.id);
-                        triggerRefresh(ref);
+                        if (context.mounted) triggerRefresh(ref);
                       } catch (e) {
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
@@ -124,6 +83,92 @@ class MaintenanceScreen extends ConsumerWidget {
           );
         },
       ),
+    );
+  }
+}
+
+class _AddMaintenanceResult {
+  final MaintenanceCategory category;
+  final String description;
+  final double cost;
+  const _AddMaintenanceResult({
+    required this.category,
+    required this.description,
+    required this.cost,
+  });
+}
+
+class _AddMaintenanceDialog extends StatefulWidget {
+  const _AddMaintenanceDialog();
+
+  @override
+  State<_AddMaintenanceDialog> createState() => _AddMaintenanceDialogState();
+}
+
+class _AddMaintenanceDialogState extends State<_AddMaintenanceDialog> {
+  MaintenanceCategory _category = MaintenanceCategory.plant;
+  late final TextEditingController _descCtrl;
+  late final TextEditingController _costCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _descCtrl = TextEditingController();
+    _costCtrl = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _descCtrl.dispose();
+    _costCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Log Maintenance'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DropdownButtonFormField<MaintenanceCategory>(
+              isExpanded: true,
+              value: _category,
+              decoration: const InputDecoration(labelText: 'Category'),
+              items: MaintenanceCategory.values
+                  .map((c) => DropdownMenuItem(
+                        value: c,
+                        child: Text(c.label, overflow: TextOverflow.ellipsis),
+                      ))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) setState(() => _category = v);
+              },
+            ),
+            const SizedBox(height: 8),
+            TextField(controller: _descCtrl, decoration: const InputDecoration(labelText: 'Description')),
+            const SizedBox(height: 8),
+            TextField(controller: _costCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cost (₹)')),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: () {
+            Navigator.pop(
+              context,
+              _AddMaintenanceResult(
+                category: _category,
+                description: _descCtrl.text.trim(),
+                cost: double.tryParse(_costCtrl.text.trim()) ?? 0,
+              ),
+            );
+          },
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

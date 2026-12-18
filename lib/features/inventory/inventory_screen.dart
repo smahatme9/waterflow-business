@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/enums.dart';
 import '../../data/models/product_model.dart';
+import '../../data/models/staff_model.dart';
 import '../../data/models/vehicle_load_model.dart';
 import '../../data/repositories/providers.dart';
 
@@ -22,10 +23,12 @@ class InventoryScreen extends ConsumerWidget {
     };
   }
 
-  /// Validates Vendor SKU edits for unitPrice, stockTotal, and stockDamaged (BUG-09).
+  /// Validates Vendor SKU edits for unitPrice, stockTotal, stockInUse, and
+  /// stockDamaged (BUG-09, BUG-E0-2).
   static String? validateSkuEdit({
     required double? unitPrice,
     required int? stockTotal,
+    required int? stockInUse,
     required int? stockDamaged,
   }) {
     if (unitPrice == null || unitPrice < 0) {
@@ -34,11 +37,17 @@ class InventoryScreen extends ConsumerWidget {
     if (stockTotal == null || stockTotal < 0) {
       return 'Enter a valid non-negative total stock.';
     }
+    if (stockInUse == null || stockInUse < 0) {
+      return 'Enter a valid non-negative in-use count.';
+    }
     if (stockDamaged == null || stockDamaged < 0) {
       return 'Enter a valid non-negative damaged count.';
     }
     if (stockDamaged > stockTotal) {
       return 'Damaged stock cannot exceed total stock.';
+    }
+    if (stockInUse + stockDamaged > stockTotal) {
+      return 'In Use + Damaged stock cannot exceed total stock.';
     }
     return null;
   }
@@ -55,188 +64,64 @@ class InventoryScreen extends ConsumerWidget {
       return;
     }
 
-    var prod = products.first;
-    var member = staff.first;
-    final qtyCtrl = TextEditingController(text: '20');
+    final result = await showDialog<_VehicleMovementResult>(
+      context: context,
+      builder: (_) => _VehicleMovementDialog(
+        isLoad: isLoad,
+        products: products,
+        staff: staff,
+      ),
+    );
+    if (result == null || !context.mounted) return;
+    if (result.quantity <= 0) return;
+
     try {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setState) => AlertDialog(
-            title: Text(isLoad ? 'Load Vehicle (Morning)' : 'Unload Vehicle (Evening)'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButtonFormField(
-                    isExpanded: true,
-                    value: member,
-                    decoration: const InputDecoration(labelText: 'Staff'),
-                    items: staff
-                        .map((s) => DropdownMenuItem(
-                              value: s,
-                              child: Text(s.name, overflow: TextOverflow.ellipsis),
-                            ))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setState(() => member = v);
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField(
-                    isExpanded: true,
-                    value: prod,
-                    decoration: const InputDecoration(labelText: 'SKU'),
-                    items: products
-                        .map((p) => DropdownMenuItem(
-                              value: p,
-                              child: Text(p.name, overflow: TextOverflow.ellipsis),
-                            ))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setState(() => prod = v);
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: qtyCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Quantity'),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
-            ],
-          ),
+      // BUG-09: Vehicle load/unload is a separate trip log and must NOT modify stockInUse.
+      final repo = ref.read(waterRepositoryProvider);
+      await repo.saveVehicleLoad(
+        VehicleLoadModel(
+          id: 'vl_${DateTime.now().millisecondsSinceEpoch}',
+          staffId: result.staff.id,
+          staffName: result.staff.name,
+          productId: result.product.id,
+          productName: result.product.name,
+          quantity: result.quantity,
+          isLoad: isLoad,
+          timestamp: DateTime.now().millisecondsSinceEpoch,
         ),
       );
-      if (ok == true) {
-        final qty = int.tryParse(qtyCtrl.text.trim()) ?? 0;
-        if (qty <= 0) return;
-        try {
-          // BUG-09: Vehicle load/unload is a separate trip log and must NOT modify stockInUse.
-          final repo = ref.read(waterRepositoryProvider);
-          await repo.saveVehicleLoad(
-            VehicleLoadModel(
-              id: 'vl_${DateTime.now().millisecondsSinceEpoch}',
-              staffId: member.id,
-              staffName: member.name,
-              productId: prod.id,
-              productName: prod.name,
-              quantity: qty,
-              isLoad: isLoad,
-              timestamp: DateTime.now().millisecondsSinceEpoch,
-            ),
-          );
-          triggerRefresh(ref);
-        } catch (e) {
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not log vehicle movement: $e')),
-            );
-          }
-        }
+      if (context.mounted) triggerRefresh(ref);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not log vehicle movement: $e')),
+        );
       }
-    } finally {
-      qtyCtrl.dispose();
     }
   }
 
   Future<void> _editSkuDialog(BuildContext context, WidgetRef ref, ProductModel product) async {
-    final priceCtrl = TextEditingController(
-      text: product.unitPrice.toStringAsFixed(product.unitPrice == product.unitPrice.roundToDouble() ? 0 : 2),
+    final result = await showDialog<_SkuEditResult>(
+      context: context,
+      builder: (_) => _EditSkuDialog(product: product),
     );
-    final totalCtrl = TextEditingController(text: '${product.stockTotal}');
-    final damagedCtrl = TextEditingController(text: '${product.stockDamaged}');
-    String? errorText;
+    if (result == null || !context.mounted) return;
 
     try {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setLocal) => AlertDialog(
-            title: Text('Edit ${product.name}'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: priceCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Unit Price (₹)'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: totalCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Total Stock'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: damagedCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Damaged Stock'),
-                  ),
-                  if (errorText != null) ...[
-                    const SizedBox(height: 8),
-                    Text(errorText!, style: const TextStyle(color: AppTheme.dangerRed, fontSize: 12)),
-                  ],
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-              FilledButton(
-                onPressed: () {
-                  final err = validateSkuEdit(
-                    unitPrice: double.tryParse(priceCtrl.text.trim()),
-                    stockTotal: int.tryParse(totalCtrl.text.trim()),
-                    stockDamaged: int.tryParse(damagedCtrl.text.trim()),
-                  );
-                  if (err != null) {
-                    setLocal(() => errorText = err);
-                    return;
-                  }
-                  Navigator.pop(ctx, true);
-                },
-                child: const Text('Save'),
-              ),
-            ],
-          ),
-        ),
-      );
-
-      if (ok == true) {
-        final unitPrice = double.tryParse(priceCtrl.text.trim());
-        final stockTotal = int.tryParse(totalCtrl.text.trim());
-        final stockDamaged = int.tryParse(damagedCtrl.text.trim());
-        if (validateSkuEdit(unitPrice: unitPrice, stockTotal: stockTotal, stockDamaged: stockDamaged) != null) {
-          return;
-        }
-        try {
-          await ref.read(waterRepositoryProvider).saveProduct(
-                product.copyWith(
-                  unitPrice: unitPrice,
-                  stockTotal: stockTotal,
-                  stockDamaged: stockDamaged,
-                ),
-              );
-          triggerRefresh(ref);
-        } catch (e) {
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not update SKU: $e')),
-            );
-          }
-        }
+      await ref.read(waterRepositoryProvider).updateProductFields(
+            product.id,
+            unitPrice: result.unitPrice,
+            stockTotal: result.stockTotal,
+            stockDamaged: result.stockDamaged,
+            stockInUse: result.stockInUse != product.stockInUse ? result.stockInUse : null,
+          );
+      if (context.mounted) triggerRefresh(ref);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not update SKU: $e')),
+        );
       }
-    } finally {
-      priceCtrl.dispose();
-      totalCtrl.dispose();
-      damagedCtrl.dispose();
     }
   }
 
@@ -319,6 +204,234 @@ class InventoryScreen extends ConsumerWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+class _VehicleMovementResult {
+  final StaffModel staff;
+  final ProductModel product;
+  final int quantity;
+  const _VehicleMovementResult({
+    required this.staff,
+    required this.product,
+    required this.quantity,
+  });
+}
+
+class _VehicleMovementDialog extends StatefulWidget {
+  final bool isLoad;
+  final List<ProductModel> products;
+  final List<StaffModel> staff;
+  const _VehicleMovementDialog({
+    required this.isLoad,
+    required this.products,
+    required this.staff,
+  });
+
+  @override
+  State<_VehicleMovementDialog> createState() => _VehicleMovementDialogState();
+}
+
+class _VehicleMovementDialogState extends State<_VehicleMovementDialog> {
+  late StaffModel _member;
+  late ProductModel _product;
+  late final TextEditingController _qtyCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _member = widget.staff.first;
+    _product = widget.products.first;
+    _qtyCtrl = TextEditingController(text: '20');
+  }
+
+  @override
+  void dispose() {
+    _qtyCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.isLoad ? 'Load Vehicle (Morning)' : 'Unload Vehicle (Evening)'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DropdownButtonFormField<StaffModel>(
+              isExpanded: true,
+              value: _member,
+              decoration: const InputDecoration(labelText: 'Staff'),
+              items: widget.staff
+                  .map((s) => DropdownMenuItem(
+                        value: s,
+                        child: Text(s.name, overflow: TextOverflow.ellipsis),
+                      ))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) setState(() => _member = v);
+              },
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<ProductModel>(
+              isExpanded: true,
+              value: _product,
+              decoration: const InputDecoration(labelText: 'SKU'),
+              items: widget.products
+                  .map((p) => DropdownMenuItem(
+                        value: p,
+                        child: Text(p.name, overflow: TextOverflow.ellipsis),
+                      ))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) setState(() => _product = v);
+              },
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _qtyCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Quantity'),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: () {
+            final qty = int.tryParse(_qtyCtrl.text.trim()) ?? 0;
+            Navigator.pop(
+              context,
+              _VehicleMovementResult(staff: _member, product: _product, quantity: qty),
+            );
+          },
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SkuEditResult {
+  final double unitPrice;
+  final int stockTotal;
+  final int stockInUse;
+  final int stockDamaged;
+  const _SkuEditResult({
+    required this.unitPrice,
+    required this.stockTotal,
+    required this.stockInUse,
+    required this.stockDamaged,
+  });
+}
+
+class _EditSkuDialog extends StatefulWidget {
+  final ProductModel product;
+  const _EditSkuDialog({required this.product});
+
+  @override
+  State<_EditSkuDialog> createState() => _EditSkuDialogState();
+}
+
+class _EditSkuDialogState extends State<_EditSkuDialog> {
+  late final TextEditingController _priceCtrl;
+  late final TextEditingController _totalCtrl;
+  late final TextEditingController _inUseCtrl;
+  late final TextEditingController _damagedCtrl;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    final p = widget.product;
+    _priceCtrl = TextEditingController(
+      text: p.unitPrice.toStringAsFixed(p.unitPrice == p.unitPrice.roundToDouble() ? 0 : 2),
+    );
+    _totalCtrl = TextEditingController(text: '${p.stockTotal}');
+    _inUseCtrl = TextEditingController(text: '${p.stockInUse}');
+    _damagedCtrl = TextEditingController(text: '${p.stockDamaged}');
+  }
+
+  @override
+  void dispose() {
+    _priceCtrl.dispose();
+    _totalCtrl.dispose();
+    _inUseCtrl.dispose();
+    _damagedCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final unitPrice = double.tryParse(_priceCtrl.text.trim());
+    final stockTotal = int.tryParse(_totalCtrl.text.trim());
+    final stockInUse = int.tryParse(_inUseCtrl.text.trim());
+    final stockDamaged = int.tryParse(_damagedCtrl.text.trim());
+    final err = InventoryScreen.validateSkuEdit(
+      unitPrice: unitPrice,
+      stockTotal: stockTotal,
+      stockInUse: stockInUse,
+      stockDamaged: stockDamaged,
+    );
+    if (err != null) {
+      setState(() => _errorText = err);
+      return;
+    }
+    Navigator.pop(
+      context,
+      _SkuEditResult(
+        unitPrice: unitPrice!,
+        stockTotal: stockTotal!,
+        stockInUse: stockInUse!,
+        stockDamaged: stockDamaged!,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Edit ${widget.product.name}'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _priceCtrl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Unit Price (₹)'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _totalCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Total Stock'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _inUseCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'In Use'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _damagedCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Damaged Stock'),
+            ),
+            if (_errorText != null) ...[
+              const SizedBox(height: 8),
+              Text(_errorText!, style: const TextStyle(color: AppTheme.dangerRed, fontSize: 12)),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: _submit, child: const Text('Save')),
+      ],
     );
   }
 }

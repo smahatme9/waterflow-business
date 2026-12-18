@@ -5,6 +5,7 @@ import 'package:waterflow_business/data/models/delivery_model.dart';
 import 'package:waterflow_business/data/models/enums.dart';
 import 'package:waterflow_business/data/models/order_model.dart';
 import 'package:waterflow_business/data/models/vehicle_load_model.dart';
+import 'package:waterflow_business/data/repositories/demo_water_repository.dart';
 import 'package:waterflow_business/data/repositories/firebase_water_repository.dart';
 import 'package:waterflow_business/features/dashboard/dashboard_screen.dart';
 import 'package:waterflow_business/features/inventory/inventory_screen.dart';
@@ -49,23 +50,90 @@ void main() {
       expect(onVehicle['cool_20l'], 0); // floored at 0
     });
 
-    test('validateSkuEdit enforces valid price, stockTotal, and stockDamaged bounds', () {
+    test('validateSkuEdit enforces valid price, stockTotal, stockInUse, and stockDamaged bounds', () {
       expect(
-        InventoryScreen.validateSkuEdit(unitPrice: 35, stockTotal: 100, stockDamaged: 5),
+        InventoryScreen.validateSkuEdit(unitPrice: 35, stockTotal: 100, stockInUse: 20, stockDamaged: 5),
         isNull,
       );
       expect(
-        InventoryScreen.validateSkuEdit(unitPrice: -1, stockTotal: 100, stockDamaged: 5),
+        InventoryScreen.validateSkuEdit(unitPrice: 35, stockTotal: 100, stockInUse: 95, stockDamaged: 5),
+        isNull,
+      );
+      expect(
+        InventoryScreen.validateSkuEdit(unitPrice: -1, stockTotal: 100, stockInUse: 10, stockDamaged: 5),
         isNotNull,
       );
       expect(
-        InventoryScreen.validateSkuEdit(unitPrice: 35, stockTotal: 10, stockDamaged: 12),
+        InventoryScreen.validateSkuEdit(unitPrice: 35, stockTotal: 10, stockInUse: 0, stockDamaged: 12),
         isNotNull,
       );
       expect(
-        InventoryScreen.validateSkuEdit(unitPrice: null, stockTotal: 100, stockDamaged: 0),
+        InventoryScreen.validateSkuEdit(unitPrice: null, stockTotal: 100, stockInUse: 0, stockDamaged: 0),
         isNotNull,
       );
+      expect(
+        InventoryScreen.validateSkuEdit(unitPrice: 35, stockTotal: 100, stockInUse: null, stockDamaged: 0),
+        isNotNull,
+      );
+      expect(
+        InventoryScreen.validateSkuEdit(unitPrice: 35, stockTotal: 100, stockInUse: -1, stockDamaged: 0),
+        isNotNull,
+      );
+      expect(
+        InventoryScreen.validateSkuEdit(unitPrice: 35, stockTotal: 100, stockInUse: 96, stockDamaged: 5),
+        isNotNull,
+      );
+    });
+
+    test('productEditUpdateMap writes only edited SKU fields and omits stockInUse unless changed (BUG-E0-2)', () {
+      final withoutInUse = FirebaseWaterRepository.productEditUpdateMap(
+        unitPrice: 40,
+        stockTotal: 120,
+        stockDamaged: 3,
+      );
+      expect(withoutInUse, {'unitPrice': 40.0, 'stockTotal': 120, 'stockDamaged': 3});
+      expect(withoutInUse.containsKey('stockInUse'), isFalse);
+      expect(withoutInUse.containsKey('name'), isFalse);
+      expect(withoutInUse.containsKey('skuType'), isFalse);
+
+      final withInUse = FirebaseWaterRepository.productEditUpdateMap(
+        unitPrice: 40,
+        stockTotal: 120,
+        stockDamaged: 3,
+        stockInUse: 12,
+      );
+      expect(withInUse, {
+        'unitPrice': 40.0,
+        'stockTotal': 120,
+        'stockDamaged': 3,
+        'stockInUse': 12,
+      });
+    });
+
+    test('DemoWaterRepository.updateProductFields updates partial SKU fields cleanly (BUG-E0-2)', () async {
+      final repo = DemoWaterRepository();
+      final before = (await repo.getProducts()).first;
+      await repo.updateProductFields(
+        before.id,
+        unitPrice: before.unitPrice + 5,
+        stockTotal: before.stockTotal + 10,
+        stockDamaged: 2,
+      );
+      final afterPriceOnly = (await repo.getProducts()).firstWhere((p) => p.id == before.id);
+      expect(afterPriceOnly.unitPrice, before.unitPrice + 5);
+      expect(afterPriceOnly.stockTotal, before.stockTotal + 10);
+      expect(afterPriceOnly.stockDamaged, 2);
+      expect(afterPriceOnly.stockInUse, before.stockInUse);
+
+      await repo.updateProductFields(
+        before.id,
+        unitPrice: before.unitPrice + 5,
+        stockTotal: before.stockTotal + 10,
+        stockDamaged: 2,
+        stockInUse: 7,
+      );
+      final afterInUse = (await repo.getProducts()).firstWhere((p) => p.id == before.id);
+      expect(afterInUse.stockInUse, 7);
     });
   });
 

@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/phone_validator.dart';
+import '../../data/models/customer_model.dart';
 import '../../data/models/enums.dart';
 import '../../data/models/staff_model.dart';
 import '../../data/repositories/providers.dart';
@@ -40,116 +41,20 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
   }
 
   Future<void> _staffDialog({StaffModel? existing}) async {
-    final nameCtrl = TextEditingController(text: existing?.name ?? '');
-    final phoneCtrl = TextEditingController(text: existing?.phone ?? '');
-    final vehicleCtrl = TextEditingController(text: existing?.assignedVehicle ?? '');
-    final pinCtrl = TextEditingController(
-      text: (existing?.pin.length == 4) ? existing!.pin : _generatePin(),
-    );
-    String? dialogError;
-    try {
-    final ok = await showDialog<bool>(
+    final result = await showDialog<_StaffFormResult>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text(existing == null ? 'Add Delivery Staff' : 'Edit Delivery Staff'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(labelText: 'Name *'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: phoneCtrl,
-                  keyboardType: TextInputType.phone,
-                  enabled: existing == null,
-                  decoration: InputDecoration(
-                    labelText: '10-digit Mobile *',
-                    helperText: existing != null ? 'Mobile number is tied to login' : null,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: vehicleCtrl,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(labelText: 'Vehicle Number'),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: pinCtrl,
-                        keyboardType: TextInputType.number,
-                        maxLength: 4,
-                        decoration: const InputDecoration(
-                          labelText: '4-Digit Login PIN *',
-                          counterText: '',
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Generate PIN',
-                      onPressed: () => setLocal(() => pinCtrl.text = _generatePin()),
-                      icon: const Icon(Icons.refresh),
-                    ),
-                  ],
-                ),
-                if (dialogError != null) ...[
-                  const SizedBox(height: 8),
-                  Text(dialogError!, style: const TextStyle(color: AppTheme.dangerRed, fontSize: 12)),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () {
-                final rawDigits = phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
-                final digits = rawDigits.length > 10 ? rawDigits.substring(rawDigits.length - 10) : rawDigits;
-                final pin = pinCtrl.text.trim();
-                if (nameCtrl.text.trim().isEmpty) {
-                  setLocal(() => dialogError = 'Staff name is required.');
-                  return;
-                }
-                if (digits.length != 10) {
-                  setLocal(() => dialogError = 'Enter a valid 10-digit mobile number.');
-                  return;
-                }
-                if (pin.length != 4 || int.tryParse(pin) == null) {
-                  setLocal(() => dialogError = 'PIN must be exactly 4 digits.');
-                  return;
-                }
-                if (existing == null) {
-                  final dupError = PhoneValidator.findPlantDuplicate(
-                    phone: digits,
-                    staffList: ref.read(staffProvider).valueOrNull ?? [],
-                    customerList: ref.read(customersProvider).valueOrNull ?? [],
-                  );
-                  if (dupError != null) {
-                    setLocal(() => dialogError = dupError);
-                    return;
-                  }
-                }
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        ),
+      builder: (_) => _StaffFormDialog(
+        existing: existing,
+        initialPin: (existing?.pin.length == 4) ? existing!.pin : _generatePin(),
+        generatePin: _generatePin,
+        staffList: ref.read(staffProvider).valueOrNull ?? const [],
+        customerList: ref.read(customersProvider).valueOrNull ?? const [],
       ),
     );
+    if (result == null || !mounted) return;
 
-    if (ok != true) return;
-
-    final rawDigits = phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
-    final digits = rawDigits.length > 10 ? rawDigits.substring(rawDigits.length - 10) : rawDigits;
-    final pin = pinCtrl.text.trim();
+    final digits = result.phoneDigits;
+    final pin = result.pin;
     final staffId = existing?.id ?? 'staff_${DateTime.now().millisecondsSinceEpoch}';
     final isActive = existing?.isActive ?? true;
     final vendorId = ref.read(activeVendorIdProvider);
@@ -191,10 +96,10 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
       await ref.read(waterRepositoryProvider).saveStaff(
             StaffModel(
               id: staffId,
-              name: nameCtrl.text.trim(),
+              name: result.name,
               phone: digits,
               role: existing?.role ?? 'delivery',
-              assignedVehicle: vehicleCtrl.text.trim(),
+              assignedVehicle: result.vehicle,
               assignedGroupId: existing?.assignedGroupId ?? '',
               pin: pin,
               loginEnabled: isActive,
@@ -202,14 +107,14 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
               authUid: authUid,
             ),
           );
-      triggerRefresh(ref);
       if (mounted) {
+        triggerRefresh(ref);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               existing == null
-                  ? 'Staff "${nameCtrl.text.trim()}" added! Login ready with $digits / PIN $pin.'
-                  : 'Staff "${nameCtrl.text.trim()}" updated.',
+                  ? 'Staff "${result.name}" added! Login ready with $digits / PIN $pin.'
+                  : 'Staff "${result.name}" updated.',
             ),
           ),
         );
@@ -222,12 +127,6 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
       }
     } finally {
       if (mounted) setState(() => _busy = false);
-    }
-    } finally {
-      nameCtrl.dispose();
-      phoneCtrl.dispose();
-      vehicleCtrl.dispose();
-      pinCtrl.dispose();
     }
   }
 
@@ -389,6 +288,167 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
           );
         },
       ),
+    );
+  }
+}
+
+
+class _StaffFormResult {
+  final String name;
+  final String phoneDigits;
+  final String vehicle;
+  final String pin;
+  const _StaffFormResult({
+    required this.name,
+    required this.phoneDigits,
+    required this.vehicle,
+    required this.pin,
+  });
+}
+
+class _StaffFormDialog extends StatefulWidget {
+  final StaffModel? existing;
+  final String initialPin;
+  final String Function() generatePin;
+  final List<StaffModel> staffList;
+  final List<CustomerModel> customerList;
+  const _StaffFormDialog({
+    required this.existing,
+    required this.initialPin,
+    required this.generatePin,
+    required this.staffList,
+    required this.customerList,
+  });
+
+  @override
+  State<_StaffFormDialog> createState() => _StaffFormDialogState();
+}
+
+class _StaffFormDialogState extends State<_StaffFormDialog> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _phoneCtrl;
+  late final TextEditingController _vehicleCtrl;
+  late final TextEditingController _pinCtrl;
+  String? _dialogError;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.existing?.name ?? '');
+    _phoneCtrl = TextEditingController(text: widget.existing?.phone ?? '');
+    _vehicleCtrl = TextEditingController(text: widget.existing?.assignedVehicle ?? '');
+    _pinCtrl = TextEditingController(text: widget.initialPin);
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    _vehicleCtrl.dispose();
+    _pinCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final rawDigits = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+    final digits = rawDigits.length > 10 ? rawDigits.substring(rawDigits.length - 10) : rawDigits;
+    final pin = _pinCtrl.text.trim();
+    if (_nameCtrl.text.trim().isEmpty) {
+      setState(() => _dialogError = 'Staff name is required.');
+      return;
+    }
+    if (digits.length != 10) {
+      setState(() => _dialogError = 'Enter a valid 10-digit mobile number.');
+      return;
+    }
+    if (pin.length != 4 || int.tryParse(pin) == null) {
+      setState(() => _dialogError = 'PIN must be exactly 4 digits.');
+      return;
+    }
+    if (widget.existing == null) {
+      final dupError = PhoneValidator.findPlantDuplicate(
+        phone: digits,
+        staffList: widget.staffList,
+        customerList: widget.customerList,
+      );
+      if (dupError != null) {
+        setState(() => _dialogError = dupError);
+        return;
+      }
+    }
+    Navigator.pop(
+      context,
+      _StaffFormResult(
+        name: _nameCtrl.text.trim(),
+        phoneDigits: digits,
+        vehicle: _vehicleCtrl.text.trim(),
+        pin: pin,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final existing = widget.existing;
+    return AlertDialog(
+      title: Text(existing == null ? 'Add Delivery Staff' : 'Edit Delivery Staff'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _nameCtrl,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Name *'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _phoneCtrl,
+              keyboardType: TextInputType.phone,
+              enabled: existing == null,
+              decoration: InputDecoration(
+                labelText: '10-digit Mobile *',
+                helperText: existing != null ? 'Mobile number is tied to login' : null,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _vehicleCtrl,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(labelText: 'Vehicle Number'),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _pinCtrl,
+                    keyboardType: TextInputType.number,
+                    maxLength: 4,
+                    decoration: const InputDecoration(
+                      labelText: '4-Digit Login PIN *',
+                      counterText: '',
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Generate PIN',
+                  onPressed: () => setState(() => _pinCtrl.text = widget.generatePin()),
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
+            ),
+            if (_dialogError != null) ...[
+              const SizedBox(height: 8),
+              Text(_dialogError!, style: const TextStyle(color: AppTheme.dangerRed, fontSize: 12)),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: _submit, child: const Text('Save')),
+      ],
     );
   }
 }

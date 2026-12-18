@@ -6,6 +6,7 @@ import '../../core/widgets/empty_state.dart';
 import '../../data/models/customer_model.dart';
 import '../../data/models/enums.dart';
 import '../../data/models/order_model.dart';
+import '../../data/models/product_model.dart';
 import '../../data/models/staff_model.dart';
 import '../../data/repositories/providers.dart';
 import '../deliveries/quick_delivery_sheet.dart';
@@ -26,108 +27,46 @@ class OrdersScreen extends ConsumerWidget {
     }
 
     final refId = ref.read(currentRefIdProvider);
-    var selectedCustomer = (role == UserRole.customer && refId.isNotEmpty)
+    final initialCustomer = (role == UserRole.customer && refId.isNotEmpty)
         ? (customers.where((c) => c.id == refId).firstOrNull ?? customers.first)
         : customers.first;
-    var selectedProduct = products.first;
-    final qtyCtrl = TextEditingController(text: '2');
-    final noteCtrl = TextEditingController();
+
+    final result = await showDialog<_PlaceOrderResult>(
+      context: context,
+      builder: (_) => _PlaceOrderDialog(
+        role: role,
+        customers: customers,
+        initialCustomer: initialCustomer,
+        products: products,
+      ),
+    );
+    if (result == null || !context.mounted) return;
 
     try {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setState) => AlertDialog(
-            title: const Text('New Water Order'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (role != UserRole.customer) ...[
-                    DropdownButtonFormField(
-                      isExpanded: true,
-                      value: selectedCustomer,
-                      decoration: const InputDecoration(labelText: 'Customer'),
-                      items: customers
-                          .map((c) => DropdownMenuItem(
-                                value: c,
-                                child: Text(c.name, overflow: TextOverflow.ellipsis),
-                              ))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setState(() => selectedCustomer = v);
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  DropdownButtonFormField(
-                    isExpanded: true,
-                    value: selectedProduct,
-                    decoration: const InputDecoration(labelText: 'Product'),
-                    items: products
-                        .map((p) => DropdownMenuItem(
-                              value: p,
-                              child: Text(p.name, overflow: TextOverflow.ellipsis),
-                            ))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setState(() => selectedProduct = v);
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: qtyCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Quantity'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: noteCtrl,
-                    decoration: const InputDecoration(labelText: 'Note (Optional)'),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Place Order')),
-            ],
-          ),
-        ),
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final order = OrderModel(
+        id: 'ord_$now',
+        customerId: result.customer.id,
+        customerName: result.customer.name,
+        customerPhone: result.customer.phone,
+        productId: result.product.id,
+        productName: result.product.name,
+        quantity: result.quantity > 0 ? result.quantity : 1,
+        status: OrderStatus.pending,
+        scheduledAt: now,
+        createdAt: now,
+        note: result.note,
       );
-
-      if (ok == true) {
-        try {
-          final now = DateTime.now().millisecondsSinceEpoch;
-          final qty = int.tryParse(qtyCtrl.text.trim()) ?? 1;
-          final order = OrderModel(
-            id: 'ord_$now',
-            customerId: selectedCustomer.id,
-            customerName: selectedCustomer.name,
-            customerPhone: selectedCustomer.phone,
-            productId: selectedProduct.id,
-            productName: selectedProduct.name,
-            quantity: qty > 0 ? qty : 1,
-            status: OrderStatus.pending,
-            scheduledAt: now,
-            createdAt: now,
-            note: noteCtrl.text.trim(),
-          );
-          // BUG-15: Do NOT fire showOrderAlarm on the submitter's own device;
-          // Vendor/Staff devices trigger alarms via the RTDB pending-order stream.
-          await ref.read(waterRepositoryProvider).saveOrder(order);
-          triggerRefresh(ref);
-        } catch (e) {
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not place order: $e')),
-            );
-          }
-        }
+      // BUG-15: Do NOT fire showOrderAlarm on the submitter's own device;
+      // Vendor/Staff devices trigger alarms via the RTDB pending-order stream.
+      await ref.read(waterRepositoryProvider).saveOrder(order);
+      if (context.mounted) triggerRefresh(ref);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not place order: $e')),
+        );
       }
-    } finally {
-      qtyCtrl.dispose();
-      noteCtrl.dispose();
     }
   }
 
@@ -316,6 +255,133 @@ class OrdersScreen extends ConsumerWidget {
           );
         },
       ),
+    );
+  }
+}
+
+
+class _PlaceOrderResult {
+  final CustomerModel customer;
+  final ProductModel product;
+  final int quantity;
+  final String note;
+  const _PlaceOrderResult({
+    required this.customer,
+    required this.product,
+    required this.quantity,
+    required this.note,
+  });
+}
+
+class _PlaceOrderDialog extends StatefulWidget {
+  final UserRole role;
+  final List<CustomerModel> customers;
+  final CustomerModel initialCustomer;
+  final List<ProductModel> products;
+  const _PlaceOrderDialog({
+    required this.role,
+    required this.customers,
+    required this.initialCustomer,
+    required this.products,
+  });
+
+  @override
+  State<_PlaceOrderDialog> createState() => _PlaceOrderDialogState();
+}
+
+class _PlaceOrderDialogState extends State<_PlaceOrderDialog> {
+  late CustomerModel _selectedCustomer;
+  late ProductModel _selectedProduct;
+  late final TextEditingController _qtyCtrl;
+  late final TextEditingController _noteCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedCustomer = widget.initialCustomer;
+    _selectedProduct = widget.products.first;
+    _qtyCtrl = TextEditingController(text: '2');
+    _noteCtrl = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _qtyCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('New Water Order'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.role != UserRole.customer) ...[
+              DropdownButtonFormField<CustomerModel>(
+                isExpanded: true,
+                value: _selectedCustomer,
+                decoration: const InputDecoration(labelText: 'Customer'),
+                items: widget.customers
+                    .map((c) => DropdownMenuItem(
+                          value: c,
+                          child: Text(c.name, overflow: TextOverflow.ellipsis),
+                        ))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _selectedCustomer = v);
+                },
+              ),
+              const SizedBox(height: 8),
+            ],
+            DropdownButtonFormField<ProductModel>(
+              isExpanded: true,
+              value: _selectedProduct,
+              decoration: const InputDecoration(labelText: 'Product'),
+              items: widget.products
+                  .map((p) => DropdownMenuItem(
+                        value: p,
+                        child: Text(p.name, overflow: TextOverflow.ellipsis),
+                      ))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) setState(() => _selectedProduct = v);
+              },
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _qtyCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Quantity'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _noteCtrl,
+              decoration: const InputDecoration(labelText: 'Note (Optional)'),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: () {
+            final qty = int.tryParse(_qtyCtrl.text.trim()) ?? 1;
+            Navigator.pop(
+              context,
+              _PlaceOrderResult(
+                customer: _selectedCustomer,
+                product: _selectedProduct,
+                quantity: qty,
+                note: _noteCtrl.text.trim(),
+              ),
+            );
+          },
+          child: const Text('Place Order'),
+        ),
+      ],
     );
   }
 }

@@ -8,55 +8,28 @@ class GroupsScreen extends ConsumerWidget {
   const GroupsScreen({super.key});
 
   Future<void> _showAddDialog(BuildContext context, WidgetRef ref) async {
-    final nameCtrl = TextEditingController();
-    final areaCtrl = TextEditingController();
-    final rateCtrl = TextEditingController(text: '30');
-    try {
-    final saved = await showDialog<bool>(
+    final result = await showDialog<_AddGroupResult>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Route / Area Group'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Group Name')),
-              const SizedBox(height: 8),
-              TextField(controller: areaCtrl, decoration: const InputDecoration(labelText: 'Area / Landmark')),
-              const SizedBox(height: 8),
-              TextField(controller: rateCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Default Rate (₹)')),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
-        ],
-      ),
+      builder: (_) => const _AddGroupDialog(),
     );
-    if (saved == true && nameCtrl.text.trim().isNotEmpty) {
-      try {
-        await ref.read(waterRepositoryProvider).saveGroup(
-              GroupModel(
-                id: 'grp_${DateTime.now().millisecondsSinceEpoch}',
-                name: nameCtrl.text.trim(),
-                area: areaCtrl.text.trim(),
-                defaultRate: double.tryParse(rateCtrl.text.trim()) ?? 30,
-              ),
-            );
-        triggerRefresh(ref);
-      } catch (e) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not save group: $e')),
+    if (result == null || !context.mounted || result.name.isEmpty) return;
+
+    try {
+      await ref.read(waterRepositoryProvider).saveGroup(
+            GroupModel(
+              id: 'grp_${DateTime.now().millisecondsSinceEpoch}',
+              name: result.name,
+              area: result.area,
+              defaultRate: result.defaultRate,
+            ),
           );
-        }
+      if (context.mounted) triggerRefresh(ref);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not save group: $e')),
+        );
       }
-    }
-    } finally {
-      nameCtrl.dispose();
-      areaCtrl.dispose();
-      rateCtrl.dispose();
     }
   }
 
@@ -89,7 +62,7 @@ class GroupsScreen extends ConsumerWidget {
                   onPressed: () async {
                     try {
                       await ref.read(waterRepositoryProvider).deleteGroup(g.id);
-                      triggerRefresh(ref);
+                      if (context.mounted) triggerRefresh(ref);
                     } catch (e) {
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -104,6 +77,81 @@ class GroupsScreen extends ConsumerWidget {
           },
         ),
       ),
+    );
+  }
+}
+
+class _AddGroupResult {
+  final String name;
+  final String area;
+  final double defaultRate;
+  const _AddGroupResult({
+    required this.name,
+    required this.area,
+    required this.defaultRate,
+  });
+}
+
+class _AddGroupDialog extends StatefulWidget {
+  const _AddGroupDialog();
+
+  @override
+  State<_AddGroupDialog> createState() => _AddGroupDialogState();
+}
+
+class _AddGroupDialogState extends State<_AddGroupDialog> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _areaCtrl;
+  late final TextEditingController _rateCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController();
+    _areaCtrl = TextEditingController();
+    _rateCtrl = TextEditingController(text: '30');
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _areaCtrl.dispose();
+    _rateCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add Route / Area Group'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Group Name')),
+            const SizedBox(height: 8),
+            TextField(controller: _areaCtrl, decoration: const InputDecoration(labelText: 'Area / Landmark')),
+            const SizedBox(height: 8),
+            TextField(controller: _rateCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Default Rate (₹)')),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: () {
+            Navigator.pop(
+              context,
+              _AddGroupResult(
+                name: _nameCtrl.text.trim(),
+                area: _areaCtrl.text.trim(),
+                defaultRate: double.tryParse(_rateCtrl.text.trim()) ?? 30,
+              ),
+            );
+          },
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

@@ -12,6 +12,7 @@ import 'package:waterflow_business/data/models/delivery_model.dart';
 import 'package:waterflow_business/core/utils/formatters.dart';
 import 'package:waterflow_business/data/models/enums.dart';
 import 'package:waterflow_business/data/models/vendor_model.dart';
+import 'package:waterflow_business/data/repositories/demo_water_repository.dart';
 import 'package:waterflow_business/data/repositories/providers.dart';
 import 'package:waterflow_business/features/admin/master_admin_screen.dart';
 import 'package:waterflow_business/features/auth/auth_screen.dart';
@@ -625,5 +626,79 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Ramesh Kirana'), findsNothing);
     expect(find.text('Sita Dairy'), findsOneWidget);
+  });
+
+  testWidgets('InventoryScreen Edit SKU dialog saves without disposal crash and updates In Use (BUG-E0-1, BUG-E0-2)', (tester) async {
+    _setPhoneViewport(tester);
+    final repo = DemoWaterRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('inventory_edit_sku_e0'),
+        overrides: [
+          userRoleProvider.overrideWith((_) => UserRole.vendor),
+          waterRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: const MaterialApp(home: InventoryScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Edit SKU').first);
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextField);
+    expect(fields, findsNWidgets(4));
+    await tester.enterText(fields.at(0), '35');
+    await tester.enterText(fields.at(1), '150');
+    await tester.enterText(fields.at(2), '12');
+    await tester.enterText(fields.at(3), '3');
+
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final updated = (await repo.getProducts()).first;
+    expect(updated.unitPrice, 35.0);
+    expect(updated.stockTotal, 150);
+    expect(updated.stockInUse, 12);
+    expect(updated.stockDamaged, 3);
+    expect(find.textContaining('Total: 150 • In Use: 12 • Damaged: 3'), findsOneWidget);
+  });
+
+  testWidgets('InventoryScreen Load and Unload Vehicle dialogs save without disposal crash (BUG-E0-1, BUG-09)', (tester) async {
+    _setPhoneViewport(tester);
+    final repo = DemoWaterRepository();
+    final initialInUse = (await repo.getProducts()).first.stockInUse;
+    final initialLoads = (await repo.getVehicleLoads()).length;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('inventory_vehicle_load_e0'),
+        overrides: [
+          userRoleProvider.overrideWith((_) => UserRole.vendor),
+          waterRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: const MaterialApp(home: InventoryScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Load Vehicle'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '15');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Unload Vehicle'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '5');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final afterLoads = await repo.getVehicleLoads();
+    expect(afterLoads.length, initialLoads + 2);
+    expect((await repo.getProducts()).first.stockInUse, initialInUse);
   });
 }

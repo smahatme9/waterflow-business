@@ -12,73 +12,39 @@ class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
   Future<void> _editPlantProfile(BuildContext context, WidgetRef ref, VendorModel? existing) async {
-    final nameCtrl = TextEditingController(text: existing?.businessName ?? '');
-    final ownerCtrl = TextEditingController(text: existing?.ownerName ?? '');
-    final phoneCtrl = TextEditingController(text: existing?.phone ?? '');
-    final upiCtrl = TextEditingController(text: existing?.upiId ?? '');
-    final addressCtrl = TextEditingController(text: existing?.address ?? '');
-    final cityCtrl = TextEditingController(text: existing?.city ?? '');
-    final stateCtrl = TextEditingController(text: existing?.state ?? 'Maharashtra');
-    try {
-    final ok = await showDialog<bool>(
+    final result = await showDialog<_PlantProfileResult>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Edit Plant Profile'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Business / Plant Name *')),
-              const SizedBox(height: 8),
-              TextField(controller: ownerCtrl, decoration: const InputDecoration(labelText: 'Owner Name')),
-              const SizedBox(height: 8),
-              TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone Number')),
-              const SizedBox(height: 8),
-              TextField(controller: upiCtrl, decoration: const InputDecoration(labelText: 'UPI ID (for PDF QR)')),
-              const SizedBox(height: 8),
-              TextField(controller: addressCtrl, decoration: const InputDecoration(labelText: 'Address')),
-              const SizedBox(height: 8),
-              TextField(controller: cityCtrl, decoration: const InputDecoration(labelText: 'City')),
-              const SizedBox(height: 8),
-              TextField(controller: stateCtrl, decoration: const InputDecoration(labelText: 'State')),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
-        ],
-      ),
+      builder: (_) => _EditPlantProfileDialog(existing: existing),
     );
+    if (result == null || !context.mounted || result.businessName.isEmpty) return;
 
-    if (ok != true || nameCtrl.text.trim().isEmpty) return;
     try {
       final vendorId = ref.read(activeVendorIdProvider);
-      final ownerName = ownerCtrl.text.trim().isNotEmpty ? ownerCtrl.text.trim() : (existing?.ownerName ?? 'Owner');
+      final ownerName = result.ownerName.isNotEmpty ? result.ownerName : (existing?.ownerName ?? 'Owner');
       final updated = (existing ??
               VendorModel(
                 id: vendorId,
-                businessName: nameCtrl.text.trim(),
+                businessName: result.businessName,
                 ownerName: ownerName,
-                phone: phoneCtrl.text.trim(),
-                upiId: upiCtrl.text.trim(),
-                address: addressCtrl.text.trim(),
-                state: stateCtrl.text.trim(),
-                city: cityCtrl.text.trim(),
+                phone: result.phone,
+                upiId: result.upiId,
+                address: result.address,
+                state: result.state,
+                city: result.city,
                 createdAt: DateTime.now().millisecondsSinceEpoch,
               ))
           .copyWith(
-        businessName: nameCtrl.text.trim(),
+        businessName: result.businessName,
         ownerName: ownerName,
-        phone: phoneCtrl.text.trim(),
-        upiId: upiCtrl.text.trim(),
-        address: addressCtrl.text.trim(),
-        city: cityCtrl.text.trim(),
-        state: stateCtrl.text.trim(),
+        phone: result.phone,
+        upiId: result.upiId,
+        address: result.address,
+        city: result.city,
+        state: result.state,
       );
       await ref.read(waterRepositoryProvider).saveVendor(updated);
-      triggerRefresh(ref);
       if (context.mounted) {
+        triggerRefresh(ref);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Plant profile updated.')),
         );
@@ -89,15 +55,6 @@ class SettingsScreen extends ConsumerWidget {
           SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not save profile: $e')),
         );
       }
-    }
-    } finally {
-      nameCtrl.dispose();
-      ownerCtrl.dispose();
-      phoneCtrl.dispose();
-      upiCtrl.dispose();
-      addressCtrl.dispose();
-      cityCtrl.dispose();
-      stateCtrl.dispose();
     }
   }
 
@@ -160,6 +117,115 @@ class SettingsScreen extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _PlantProfileResult {
+  final String businessName;
+  final String ownerName;
+  final String phone;
+  final String upiId;
+  final String address;
+  final String city;
+  final String state;
+  const _PlantProfileResult({
+    required this.businessName,
+    required this.ownerName,
+    required this.phone,
+    required this.upiId,
+    required this.address,
+    required this.city,
+    required this.state,
+  });
+}
+
+class _EditPlantProfileDialog extends StatefulWidget {
+  final VendorModel? existing;
+  const _EditPlantProfileDialog({this.existing});
+
+  @override
+  State<_EditPlantProfileDialog> createState() => _EditPlantProfileDialogState();
+}
+
+class _EditPlantProfileDialogState extends State<_EditPlantProfileDialog> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _ownerCtrl;
+  late final TextEditingController _phoneCtrl;
+  late final TextEditingController _upiCtrl;
+  late final TextEditingController _addressCtrl;
+  late final TextEditingController _cityCtrl;
+  late final TextEditingController _stateCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _nameCtrl = TextEditingController(text: e?.businessName ?? '');
+    _ownerCtrl = TextEditingController(text: e?.ownerName ?? '');
+    _phoneCtrl = TextEditingController(text: e?.phone ?? '');
+    _upiCtrl = TextEditingController(text: e?.upiId ?? '');
+    _addressCtrl = TextEditingController(text: e?.address ?? '');
+    _cityCtrl = TextEditingController(text: e?.city ?? '');
+    _stateCtrl = TextEditingController(text: e?.state ?? 'Maharashtra');
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _ownerCtrl.dispose();
+    _phoneCtrl.dispose();
+    _upiCtrl.dispose();
+    _addressCtrl.dispose();
+    _cityCtrl.dispose();
+    _stateCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Edit Plant Profile'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Business / Plant Name *')),
+            const SizedBox(height: 8),
+            TextField(controller: _ownerCtrl, decoration: const InputDecoration(labelText: 'Owner Name')),
+            const SizedBox(height: 8),
+            TextField(controller: _phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone Number')),
+            const SizedBox(height: 8),
+            TextField(controller: _upiCtrl, decoration: const InputDecoration(labelText: 'UPI ID (for PDF QR)')),
+            const SizedBox(height: 8),
+            TextField(controller: _addressCtrl, decoration: const InputDecoration(labelText: 'Address')),
+            const SizedBox(height: 8),
+            TextField(controller: _cityCtrl, decoration: const InputDecoration(labelText: 'City')),
+            const SizedBox(height: 8),
+            TextField(controller: _stateCtrl, decoration: const InputDecoration(labelText: 'State')),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: () {
+            Navigator.pop(
+              context,
+              _PlantProfileResult(
+                businessName: _nameCtrl.text.trim(),
+                ownerName: _ownerCtrl.text.trim(),
+                phone: _phoneCtrl.text.trim(),
+                upiId: _upiCtrl.text.trim(),
+                address: _addressCtrl.text.trim(),
+                city: _cityCtrl.text.trim(),
+                state: _stateCtrl.text.trim(),
+              ),
+            );
+          },
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

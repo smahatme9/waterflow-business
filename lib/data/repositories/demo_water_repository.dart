@@ -186,6 +186,24 @@ class DemoWaterRepository implements WaterRepository {
   }
 
   @override
+  Future<void> updateProductFields(
+    String productId, {
+    required double unitPrice,
+    required int stockTotal,
+    required int stockDamaged,
+    int? stockInUse,
+  }) async {
+    final idx = _products.indexWhere((p) => p.id == productId);
+    if (idx < 0) return;
+    _products[idx] = _products[idx].copyWith(
+      unitPrice: unitPrice,
+      stockTotal: stockTotal,
+      stockDamaged: stockDamaged,
+      stockInUse: stockInUse,
+    );
+  }
+
+  @override
   Future<List<GroupModel>> getGroups() async => List.unmodifiable(_groups);
 
   @override

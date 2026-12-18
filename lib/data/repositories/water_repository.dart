@@ -38,6 +38,13 @@ abstract class WaterRepository {
 
   Future<List<ProductModel>> getProducts();
   Future<void> saveProduct(ProductModel product);
+  Future<void> updateProductFields(
+    String productId, {
+    required double unitPrice,
+    required int stockTotal,
+    required int stockDamaged,
+    int? stockInUse,
+  });
 
   Future<List<GroupModel>> getGroups();
   Future<void> saveGroup(GroupModel group);
