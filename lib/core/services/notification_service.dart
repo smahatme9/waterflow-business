@@ -1,4 +1,6 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import '../../data/models/enums.dart';
+import '../../data/models/order_model.dart';
 import '../constants/app_constants.dart';
 
 class NotificationService {
@@ -7,6 +9,33 @@ class NotificationService {
 
   final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   void Function(String payload)? onAlarmTriggered;
+
+  /// Parses an order ID from a notification alarm payload (`order_alarm:<id>`),
+  /// returning `null` for non-alarm or empty payloads (BUG-15).
+  static String? parseAlarmOrderId(String? payload) {
+    if (payload == null || !payload.startsWith(AppConstants.alarmPayloadPrefix)) {
+      return null;
+    }
+    final orderId = payload.substring(AppConstants.alarmPayloadPrefix.length).trim();
+    return orderId.isEmpty ? null : orderId;
+  }
+
+  /// Decides whether an incoming RTDB order event should trigger an order alarm
+  /// on this device: only for Vendor/Staff, only for new pending orders created
+  /// after the listener attached, and never twice for the same order ID (BUG-15).
+  static bool shouldTriggerOrderAlarm({
+    required UserRole role,
+    required OrderModel order,
+    required int listeningSinceMs,
+    required Set<String> seenOrderIds,
+  }) {
+    if (role != UserRole.vendor && role != UserRole.staff) return false;
+    if (order.status != OrderStatus.pending) return false;
+    if (order.id.trim().isEmpty) return false;
+    if (order.createdAt < listeningSinceMs) return false;
+    if (seenOrderIds.contains(order.id)) return false;
+    return true;
+  }
 
   Future<void> initialize() async {
     const androidSettings = AndroidInitializationSettings('@android:drawable/ic_dialog_info');

@@ -10,7 +10,17 @@ import '../../data/repositories/providers.dart';
 
 class QuickDeliverySheet extends ConsumerStatefulWidget {
   final CustomerModel customer;
-  const QuickDeliverySheet({super.key, required this.customer});
+  final String? initialProductId;
+  final int? initialDelivered;
+  final int? initialReturned;
+
+  const QuickDeliverySheet({
+    super.key,
+    required this.customer,
+    this.initialProductId,
+    this.initialDelivered,
+    this.initialReturned,
+  });
 
   /// Validation helper for Save button state (BUG-18).
   static bool canSave({
@@ -33,14 +43,28 @@ class QuickDeliverySheet extends ConsumerStatefulWidget {
 }
 
 class _QuickDeliverySheetState extends ConsumerState<QuickDeliverySheet> {
-  String _productId = 'jar_20l';
-  int _delivered = 1;
-  int _returned = 1;
+  late String _productId;
+  late int _delivered;
+  late int _returned;
   PaymentMode _mode = PaymentMode.credit;
   final _rateCtrl = TextEditingController();
   final _paidCtrl = TextEditingController(text: '0');
   bool _rateInitialized = false;
   bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _productId = (widget.initialProductId != null && widget.initialProductId!.trim().isNotEmpty)
+        ? widget.initialProductId!
+        : 'jar_20l';
+    _delivered = (widget.initialDelivered != null && widget.initialDelivered! >= 0)
+        ? widget.initialDelivered!
+        : 1;
+    _returned = (widget.initialReturned != null && widget.initialReturned! >= 0)
+        ? widget.initialReturned!
+        : 1;
+  }
 
   @override
   void dispose() {
@@ -233,7 +257,7 @@ class _QuickDeliverySheetState extends ConsumerState<QuickDeliverySheet> {
                           );
                           await ref.read(waterRepositoryProvider).recordDelivery(delivery);
                           triggerRefresh(ref);
-                          if (context.mounted) Navigator.pop(context);
+                          if (context.mounted) Navigator.pop(context, true);
                         } catch (e) {
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(

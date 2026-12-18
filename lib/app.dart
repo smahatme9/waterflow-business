@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,10 +6,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'core/constants/app_constants.dart';
 import 'core/router/app_router.dart';
 import 'core/services/account_provision_service.dart';
+import 'core/services/notification_service.dart';
 import 'core/theme/app_theme.dart';
 import 'data/models/enums.dart';
-import 'features/subscription/app_blocked_screen.dart';
+import 'data/models/order_model.dart';
 import 'data/repositories/providers.dart';
+import 'features/subscription/app_blocked_screen.dart';
 
 class WaterFlowApp extends ConsumerStatefulWidget {
   const WaterFlowApp({super.key});
@@ -19,24 +22,102 @@ class WaterFlowApp extends ConsumerStatefulWidget {
 
 class _WaterFlowAppState extends ConsumerState<WaterFlowApp> with WidgetsBindingObserver {
   bool _syncing = false;
+  StreamSubscription<OrderModel>? _orderAlarmSub;
+  String? _alarmListenKey;
+  final Set<String> _seenAlarmOrderIds = {};
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncSessionWithServer());
+    NotificationService.instance.onAlarmTriggered = _handleAlarmPayload;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncSessionWithServer();
+      _syncOrderAlarmListener();
+    });
   }
 
   @override
   void dispose() {
+    _orderAlarmSub?.cancel();
+    _orderAlarmSub = null;
+    if (NotificationService.instance.onAlarmTriggered == _handleAlarmPayload) {
+      NotificationService.instance.onAlarmTriggered = null;
+    }
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _handleAlarmPayload(String payload) {
+    final orderId = NotificationService.parseAlarmOrderId(payload);
+    if (orderId == null || !mounted) return;
+    ref.read(appRouterProvider).push('/alarm/$orderId');
+  }
+
+  /// Listens for newly created pending orders ONLY on Vendor/Staff devices (BUG-15).
+  void _syncOrderAlarmListener() {
+    if (!mounted) return;
+    final isDemo = ref.read(demoModeProvider);
+    final authed = ref.read(isAuthenticatedProvider);
+    final subActive = ref.read(subscriptionActiveProvider);
+    final role = ref.read(userRoleProvider);
+    final vendorId = ref.read(activeVendorIdProvider).trim();
+
+    final shouldListen = !isDemo &&
+        authed &&
+        subActive &&
+        vendorId.isNotEmpty &&
+        (role == UserRole.vendor || role == UserRole.staff);
+
+    if (!shouldListen) {
+      _orderAlarmSub?.cancel();
+      _orderAlarmSub = null;
+      _alarmListenKey = null;
+      return;
+    }
+
+    final key = '$vendorId:${role.key}';
+    if (_alarmListenKey == key && _orderAlarmSub != null) return;
+
+    _orderAlarmSub?.cancel();
+    _alarmListenKey = key;
+    final listeningSinceMs = DateTime.now().millisecondsSinceEpoch;
+    final repo = ref.read(waterRepositoryProvider);
+
+    _orderAlarmSub = repo.watchNewPendingOrders(sinceMs: listeningSinceMs).listen(
+      (order) async {
+        if (!mounted) return;
+        final currentRole = ref.read(userRoleProvider);
+        if (!NotificationService.shouldTriggerOrderAlarm(
+          role: currentRole,
+          order: order,
+          listeningSinceMs: listeningSinceMs,
+          seenOrderIds: _seenAlarmOrderIds,
+        )) {
+          return;
+        }
+        _seenAlarmOrderIds.add(order.id);
+        ref.read(dataRefreshProvider.notifier).state++;
+        try {
+          await NotificationService.instance.showOrderAlarm(
+            id: order.id.hashCode & 0x7fffffff,
+            orderId: order.id,
+            title: 'New Order: ${order.customerName}',
+            body: '${order.quantity}x ${order.productName}',
+          );
+        } catch (_) {
+          // Ignore notification channel errors on unsupported platforms or denied permissions.
+        }
+      },
+      onError: (_) {},
+    );
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _syncSessionWithServer();
+      _syncOrderAlarmListener();
     }
   }
 
@@ -112,6 +193,7 @@ class _WaterFlowAppState extends ConsumerState<WaterFlowApp> with WidgetsBinding
       if (ref.read(subscriptionActiveProvider) != subValid) {
         ref.read(subscriptionActiveProvider.notifier).state = subValid;
       }
+      _syncOrderAlarmListener();
     } catch (_) {
       // Offline or transient RTDB error: keep cached session active.
     } finally {
@@ -121,6 +203,12 @@ class _WaterFlowAppState extends ConsumerState<WaterFlowApp> with WidgetsBinding
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<bool>(isAuthenticatedProvider, (_, __) => _syncOrderAlarmListener());
+    ref.listen<UserRole>(userRoleProvider, (_, __) => _syncOrderAlarmListener());
+    ref.listen<String>(activeVendorIdProvider, (_, __) => _syncOrderAlarmListener());
+    ref.listen<bool>(subscriptionActiveProvider, (_, __) => _syncOrderAlarmListener());
+    ref.listen<bool>(demoModeProvider, (_, __) => _syncOrderAlarmListener());
+
     final router = ref.watch(appRouterProvider);
     final authed = ref.watch(isAuthenticatedProvider);
     final role = ref.watch(userRoleProvider);

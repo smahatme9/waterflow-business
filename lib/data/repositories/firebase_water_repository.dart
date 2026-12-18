@@ -1,6 +1,5 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
-import '../../core/utils/balance_calculator.dart';
 import '../demo_data/seed_data.dart';
 import '../models/app_config_model.dart';
 import '../models/bill_model.dart';
@@ -46,6 +45,70 @@ class FirebaseWaterRepository implements WaterRepository {
       updates['customerDeliveries/$vendorId/${delivery.customerId}/${delivery.dateKey}/${delivery.id}'] = value;
     }
     return updates;
+  }
+
+  /// Safely converts an untyped RTDB map into a `Map<String, dynamic>`.
+  static Map<String, dynamic> _toStringKeyMap(Map<dynamic, dynamic> raw) {
+    return Map<String, dynamic>.fromEntries(
+      raw.entries.map((e) => MapEntry(e.key.toString(), e.value)),
+    );
+  }
+
+  /// Filters an RTDB snapshot value to valid `MapEntry<String, Map>` entries,
+  /// skipping null or scalar corrupt children (BUG-19).
+  static List<MapEntry<String, Map<dynamic, dynamic>>> extractValidMapEntries(Object? raw) {
+    if (raw is! Map) return const [];
+    return raw.entries
+        .where((e) => e.value is Map)
+        .map((e) => MapEntry(e.key.toString(), e.value as Map<dynamic, dynamic>))
+        .toList();
+  }
+
+  /// Pure RTDB transaction transform for customer `dueAmount` and `jarBalances`
+  /// on delivery record / delete (BUG-10, BUG-16).
+  static Map<String, dynamic> applyDeliveryToCustomerMap(
+    Map<String, dynamic> current,
+    DeliveryModel delivery, {
+    bool revert = false,
+  }) {
+    final updated = Map<String, dynamic>.from(current);
+    final rawBalances = updated['jarBalances'] is Map
+        ? updated['jarBalances'] as Map<dynamic, dynamic>
+        : const <dynamic, dynamic>{};
+    final balances = <String, int>{
+      for (final e in rawBalances.entries)
+        e.key.toString(): (e.value as num?)?.toInt() ?? 0,
+    };
+    for (final item in delivery.items) {
+      final cur = balances[item.productId] ?? 0;
+      final delta = revert
+          ? (-item.delivered + item.emptyReturned)
+          : (item.delivered - item.emptyReturned);
+      balances[item.productId] = cur + delta;
+    }
+    final oldDue = (updated['dueAmount'] as num?)?.toDouble() ?? 0.0;
+    final dueDelta = revert ? -delivery.dueDelta : delivery.dueDelta;
+    updated['jarBalances'] = balances;
+    updated['dueAmount'] = oldDue + dueDelta;
+    return updated;
+  }
+
+  /// Pure RTDB transaction transform for product `stockInUse` on delivery
+  /// record / delete (BUG-10).
+  static Map<String, dynamic> applyDeliveryItemToProductMap(
+    Map<String, dynamic> current,
+    DeliveryItem item, {
+    bool revert = false,
+  }) {
+    final updated = Map<String, dynamic>.from(current);
+    final stockTotal = (updated['stockTotal'] as num?)?.toInt() ?? 0;
+    final stockInUse = (updated['stockInUse'] as num?)?.toInt() ?? 0;
+    final delta = revert
+        ? (-item.delivered + item.emptyReturned)
+        : (item.delivered - item.emptyReturned);
+    final maxInUse = stockTotal < 0 ? 0 : stockTotal;
+    updated['stockInUse'] = (stockInUse + delta).clamp(0, maxInUse);
+    return updated;
   }
 
   static const _configuredDbUrl = String.fromEnvironment('RTDB_URL');
@@ -362,9 +425,8 @@ class FirebaseWaterRepository implements WaterRepository {
       }
       return defaults;
     }
-    final map = snap.value as Map<dynamic, dynamic>;
-    return map.entries
-        .map((e) => ProductModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>))
+    return extractValidMapEntries(snap.value)
+        .map((e) => ProductModel.fromJson(e.key, e.value))
         .toList();
   }
 
@@ -376,9 +438,8 @@ class FirebaseWaterRepository implements WaterRepository {
   Future<List<GroupModel>> getGroups() async {
     final snap = await _get(_node('groups'));
     if (!snap.exists || snap.value is! Map) return [];
-    final map = snap.value as Map<dynamic, dynamic>;
-    return map.entries
-        .map((e) => GroupModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>))
+    return extractValidMapEntries(snap.value)
+        .map((e) => GroupModel.fromJson(e.key, e.value))
         .toList();
   }
 
@@ -394,9 +455,8 @@ class FirebaseWaterRepository implements WaterRepository {
   Future<List<StaffModel>> getStaff() async {
     final snap = await _get(_node('staff'));
     if (!snap.exists || snap.value is! Map) return [];
-    final map = snap.value as Map<dynamic, dynamic>;
-    return map.entries
-        .map((e) => StaffModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>))
+    return extractValidMapEntries(snap.value)
+        .map((e) => StaffModel.fromJson(e.key, e.value))
         .toList();
   }
 
@@ -412,9 +472,8 @@ class FirebaseWaterRepository implements WaterRepository {
   Future<List<CustomerModel>> getCustomers() async {
     final snap = await _get(_node('customers'));
     if (!snap.exists || snap.value is! Map) return [];
-    final map = snap.value as Map<dynamic, dynamic>;
-    return map.entries
-        .map((e) => CustomerModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>))
+    return extractValidMapEntries(snap.value)
+        .map((e) => CustomerModel.fromJson(e.key, e.value))
         .toList();
   }
 
@@ -477,34 +536,57 @@ class FirebaseWaterRepository implements WaterRepository {
   @override
   Future<void> recordDelivery(DeliveryModel delivery) async {
     await _db.ref().update(deliveryMirrorUpdates(vendorId, delivery)).timeout(_timeout);
-    final custSnap = await _get(_node('customers').child(delivery.customerId));
-    if (custSnap.exists && custSnap.value is Map) {
-      final customer = CustomerModel.fromJson(delivery.customerId, custSnap.value as Map<dynamic, dynamic>);
-      await saveCustomer(BalanceCalculator.applyDelivery(customer, delivery));
+    if (delivery.customerId.trim().isNotEmpty) {
+      await _node('customers').child(delivery.customerId).runTransaction((currentData) {
+        if (currentData is! Map) return Transaction.abort();
+        final current = _toStringKeyMap(currentData);
+        return Transaction.success(applyDeliveryToCustomerMap(current, delivery));
+      }).timeout(_timeout);
     }
-    final products = await getProducts();
     for (final item in delivery.items) {
-      final match = products.where((p) => p.id == item.productId).toList();
-      if (match.isNotEmpty) {
-        await saveProduct(BalanceCalculator.applyDeliveryToInventory(match.first, item));
-      }
+      if (item.productId.trim().isEmpty) continue;
+      await _node('products').child(item.productId).runTransaction((currentData) {
+        if (currentData is! Map) return Transaction.abort();
+        final current = _toStringKeyMap(currentData);
+        return Transaction.success(applyDeliveryItemToProductMap(current, item));
+      }).timeout(_timeout);
     }
   }
 
   @override
   Future<void> deleteDelivery(DeliveryModel delivery) async {
-    await _db.ref().update(deliveryMirrorUpdates(vendorId, delivery, remove: true)).timeout(_timeout);
-    final custSnap = await _get(_node('customers').child(delivery.customerId));
-    if (custSnap.exists && custSnap.value is Map) {
-      final customer = CustomerModel.fromJson(delivery.customerId, custSnap.value as Map<dynamic, dynamic>);
-      await saveCustomer(BalanceCalculator.revertDelivery(customer, delivery));
+    // Guard against concurrent double-delete reverting customer/product balances twice (BUG-10).
+    final delTx = await _node('deliveries')
+        .child(delivery.dateKey)
+        .child(delivery.id)
+        .runTransaction((currentData) {
+          if (currentData == null) return Transaction.abort();
+          return Transaction.success(null);
+        })
+        .timeout(_timeout);
+    if (!delTx.committed) return;
+
+    if (delivery.customerId.trim().isNotEmpty) {
+      try {
+        await _db
+            .ref('customerDeliveries/$vendorId/${delivery.customerId}/${delivery.dateKey}/${delivery.id}')
+            .remove()
+            .timeout(_timeout);
+      } catch (_) {}
+
+      await _node('customers').child(delivery.customerId).runTransaction((currentData) {
+        if (currentData is! Map) return Transaction.abort();
+        final current = _toStringKeyMap(currentData);
+        return Transaction.success(applyDeliveryToCustomerMap(current, delivery, revert: true));
+      }).timeout(_timeout);
     }
-    final products = await getProducts();
     for (final item in delivery.items) {
-      final match = products.where((p) => p.id == item.productId).toList();
-      if (match.isNotEmpty) {
-        await saveProduct(BalanceCalculator.revertDeliveryFromInventory(match.first, item));
-      }
+      if (item.productId.trim().isEmpty) continue;
+      await _node('products').child(item.productId).runTransaction((currentData) {
+        if (currentData is! Map) return Transaction.abort();
+        final current = _toStringKeyMap(currentData);
+        return Transaction.success(applyDeliveryItemToProductMap(current, item, revert: true));
+      }).timeout(_timeout);
     }
   }
 
@@ -539,6 +621,15 @@ class FirebaseWaterRepository implements WaterRepository {
     final updates = <String, Object?>{'status': status.key};
     if (staffId != null) updates['assignedStaffId'] = staffId;
     await _node('orders').child(orderId).update(updates).timeout(_timeout);
+  }
+
+  @override
+  Stream<OrderModel> watchNewPendingOrders({required int sinceMs}) {
+    if (vendorId.trim().isEmpty) return const Stream<OrderModel>.empty();
+    return _node('orders').onChildAdded.where((event) => event.snapshot.value is Map).map((event) {
+      final id = event.snapshot.key ?? '';
+      return OrderModel.fromJson(id, event.snapshot.value as Map<dynamic, dynamic>);
+    }).where((order) => order.status == OrderStatus.pending && order.createdAt >= sinceMs);
   }
 
   @override
@@ -610,9 +701,8 @@ class FirebaseWaterRepository implements WaterRepository {
   Future<List<ExpenseModel>> getExpenses() async {
     final snap = await _get(_node('expenses'));
     if (!snap.exists || snap.value is! Map) return [];
-    final map = snap.value as Map<dynamic, dynamic>;
-    final list = map.entries
-        .map((e) => ExpenseModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>))
+    final list = extractValidMapEntries(snap.value)
+        .map((e) => ExpenseModel.fromJson(e.key, e.value))
         .toList();
     list.sort((a, b) => b.dateMs.compareTo(a.dateMs));
     return list;
@@ -630,9 +720,8 @@ class FirebaseWaterRepository implements WaterRepository {
   Future<List<MaintenanceModel>> getMaintenanceLogs() async {
     final snap = await _get(_node('maintenance'));
     if (!snap.exists || snap.value is! Map) return [];
-    final map = snap.value as Map<dynamic, dynamic>;
-    final list = map.entries
-        .map((e) => MaintenanceModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>))
+    final list = extractValidMapEntries(snap.value)
+        .map((e) => MaintenanceModel.fromJson(e.key, e.value))
         .toList();
     list.sort((a, b) => b.dateMs.compareTo(a.dateMs));
     return list;
@@ -650,9 +739,8 @@ class FirebaseWaterRepository implements WaterRepository {
   Future<List<VehicleLoadModel>> getVehicleLoads() async {
     final snap = await _get(_node('vehicleLoads'));
     if (!snap.exists || snap.value is! Map) return [];
-    final map = snap.value as Map<dynamic, dynamic>;
-    final list = map.entries
-        .map((e) => VehicleLoadModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>))
+    final list = extractValidMapEntries(snap.value)
+        .map((e) => VehicleLoadModel.fromJson(e.key, e.value))
         .toList();
     list.sort((a, b) => b.timestamp.compareTo(a.timestamp));
     return list;

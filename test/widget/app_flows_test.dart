@@ -2,6 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waterflow_business/data/models/customer_model.dart';
+import 'package:waterflow_business/features/inventory/inventory_screen.dart';
+import 'package:waterflow_business/features/deliveries/deliveries_screen.dart';
+import 'package:waterflow_business/data/models/order_model.dart';
+import 'package:waterflow_business/data/models/delivery_model.dart';
+import 'package:waterflow_business/core/utils/formatters.dart';
 import 'package:waterflow_business/data/models/enums.dart';
 import 'package:waterflow_business/data/models/vendor_model.dart';
 import 'package:waterflow_business/data/repositories/providers.dart';
@@ -333,5 +338,132 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Advance Credit'), findsOneWidget);
     expect(find.textContaining('Pay Due via UPI'), findsNothing);
+  });
+
+  testWidgets('InventoryScreen shows SKU edit button only for Vendor role (BUG-09)', (tester) async {
+    _setPhoneViewport(tester);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [userRoleProvider.overrideWith((_) => UserRole.vendor)],
+        child: const MaterialApp(home: InventoryScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Edit SKU'), findsWidgets);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [userRoleProvider.overrideWith((_) => UserRole.staff)],
+        child: const MaterialApp(home: InventoryScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Edit SKU'), findsNothing);
+  });
+
+  testWidgets('DeliveriesScreen asks confirmation before deleting a delivery (BUG-10)', (tester) async {
+    _setPhoneViewport(tester);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [userRoleProvider.overrideWith((_) => UserRole.vendor)],
+        child: const MaterialApp(home: DeliveriesScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final deleteBtn = find.byTooltip('Delete Delivery').first;
+    await tester.tap(deleteBtn);
+    await tester.pumpAndSettle();
+    expect(find.text('Delete Delivery?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete Delivery?'), findsNothing);
+  });
+
+  testWidgets('Staff dashboard scopes deliveries by staffId and labels unassigned pending orders (BUG-14)', (tester) async {
+    _setPhoneViewport(tester);
+    final todayKey = AppFormatters.dateKey(DateTime.now());
+    final deliveries = [
+      DeliveryModel(
+        id: 'd_mine',
+        customerId: 'c1',
+        customerName: 'Alpha',
+        staffId: 'staff_1',
+        dateKey: todayKey,
+        items: const [DeliveryItem(productId: 'jar_20l', productName: '20L Jar', delivered: 3, emptyReturned: 1, rate: 30)],
+        amountPaid: 0,
+        paymentMode: PaymentMode.credit,
+        timestamp: 1000,
+      ),
+      DeliveryModel(
+        id: 'd_other',
+        customerId: 'c2',
+        customerName: 'Beta',
+        staffId: 'staff_2',
+        dateKey: todayKey,
+        items: const [DeliveryItem(productId: 'jar_20l', productName: '20L Jar', delivered: 9, emptyReturned: 9, rate: 30)],
+        amountPaid: 0,
+        paymentMode: PaymentMode.credit,
+        timestamp: 2000,
+      ),
+    ];
+    const orders = [
+      OrderModel(
+        id: 'o_unassigned',
+        customerId: 'c3',
+        customerName: 'Gamma',
+        customerPhone: '9876543210',
+        productId: 'jar_20l',
+        productName: '20L Jar',
+        quantity: 2,
+        status: OrderStatus.pending,
+        assignedStaffId: '',
+        scheduledAt: 1000,
+        createdAt: 1000,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          userRoleProvider.overrideWith((_) => UserRole.staff),
+          currentRefIdProvider.overrideWith((_) => 'staff_1'),
+          deliveriesProvider.overrideWith((_) async => deliveries),
+          ordersProvider.overrideWith((_) async => orders),
+        ],
+        child: const MaterialApp(home: DashboardScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Unassigned Pending Orders'), findsOneWidget);
+    expect(find.text('Unassigned • Waiting for pickup'), findsOneWidget);
+  });
+
+  testWidgets('QuickDeliverySheet applies prefill quantities for order fulfillment (BUG-15)', (tester) async {
+    _setPhoneViewport(tester);
+    const customer = CustomerModel(
+      id: 'cust_ord',
+      name: 'Order Customer',
+      phone: '9876543210',
+      address: 'Road',
+      qrCodeId: 'WF-ord',
+      customRates: {'jar_20l': 30.0},
+    );
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: QuickDeliverySheet(
+              customer: customer,
+              initialProductId: 'jar_20l',
+              initialDelivered: 5,
+              initialReturned: 0,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('5'), findsOneWidget);
+    expect(find.textContaining('Bill Total: ₹150'), findsOneWidget);
   });
 }

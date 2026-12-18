@@ -99,8 +99,12 @@ class CustomerModel {
       };
 
   factory CustomerModel.fromJson(String id, Map<dynamic, dynamic> json) {
-    final rawBalances = json['jarBalances'] as Map<dynamic, dynamic>? ?? {};
-    final rawRates = json['customRates'] as Map<dynamic, dynamic>? ?? {};
+    final rawBalances = json['jarBalances'] is Map
+        ? json['jarBalances'] as Map<dynamic, dynamic>
+        : const <dynamic, dynamic>{};
+    final rawRates = json['customRates'] is Map
+        ? json['customRates'] as Map<dynamic, dynamic>
+        : const <dynamic, dynamic>{};
     return CustomerModel(
       id: id,
       name: (json['name'] ?? '').toString(),
@@ -114,8 +118,8 @@ class CustomerModel {
       qrCodeId: (json['qrCodeId'] ?? 'WF-$id').toString(),
       dueAmount: (json['dueAmount'] as num?)?.toDouble() ?? 0.0,
       isActive: (json['isActive'] as bool?) ?? true,
-      jarBalances: rawBalances.map((k, v) => MapEntry(k.toString(), (v as num).toInt())),
-      customRates: rawRates.map((k, v) => MapEntry(k.toString(), (v as num).toDouble())),
+      jarBalances: rawBalances.map((k, v) => MapEntry(k.toString(), (v as num?)?.toInt() ?? 0)),
+      customRates: rawRates.map((k, v) => MapEntry(k.toString(), (v as num?)?.toDouble() ?? 0.0)),
       pin: (json['pin'] ?? '').toString(),
       loginEnabled: (json['loginEnabled'] as bool?) ?? true,
       authUid: (json['authUid'] ?? '').toString(),

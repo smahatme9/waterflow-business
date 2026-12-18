@@ -4,13 +4,21 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../data/models/customer_model.dart';
+import '../../data/models/delivery_model.dart';
 import '../../data/repositories/providers.dart';
 import 'quick_delivery_sheet.dart';
 
-class DeliveriesScreen extends ConsumerWidget {
+class DeliveriesScreen extends ConsumerStatefulWidget {
   const DeliveriesScreen({super.key});
 
-  Future<void> _pickCustomerAndDeliver(BuildContext context, List<CustomerModel> customers) async {
+  @override
+  ConsumerState<DeliveriesScreen> createState() => _DeliveriesScreenState();
+}
+
+class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
+  bool _busy = false;
+
+  Future<void> _pickCustomerAndDeliver(List<CustomerModel> customers) async {
     final chosen = await showDialog<CustomerModel>(
       context: context,
       builder: (ctx) => SimpleDialog(
@@ -31,8 +39,8 @@ class DeliveriesScreen extends ConsumerWidget {
             .toList(),
       ),
     );
-    if (chosen != null && context.mounted) {
-      showModalBottomSheet(
+    if (chosen != null && mounted) {
+      showModalBottomSheet<bool>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
@@ -41,15 +49,52 @@ class DeliveriesScreen extends ConsumerWidget {
     }
   }
 
+  Future<void> _confirmAndDelete(DeliveryModel d) async {
+    if (_busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Delivery?'),
+        content: Text(
+          'Delete delivery for "${d.customerName}" (${AppFormatters.currency(d.billTotal)})? '
+          'This will revert customer due amount, jar balance, and inventory in-use counts.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.dangerRed),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted || _busy) return;
+
+    setState(() => _busy = true);
+    try {
+      await ref.read(waterRepositoryProvider).deleteDelivery(d);
+      triggerRefresh(ref);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not delete delivery: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final deliveriesAsync = ref.watch(deliveriesProvider);
     final customers = ref.watch(customersProvider).valueOrNull ?? [];
 
     return Scaffold(
       appBar: AppBar(title: const Text('Deliveries Ledger')),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: customers.isEmpty ? null : () => _pickCustomerAndDeliver(context, customers),
+        onPressed: customers.isEmpty ? null : () => _pickCustomerAndDeliver(customers),
         icon: const Icon(Icons.add),
         label: const Text('Quick Delivery'),
       ),
@@ -86,11 +131,9 @@ class DeliveriesScreen extends ConsumerWidget {
                         ],
                       ),
                       IconButton(
+                        tooltip: 'Delete Delivery',
                         icon: const Icon(Icons.delete_outline, size: 20),
-                        onPressed: () async {
-                          await ref.read(waterRepositoryProvider).deleteDelivery(d);
-                          triggerRefresh(ref);
-                        },
+                        onPressed: _busy ? null : () => _confirmAndDelete(d),
                       ),
                     ],
                   ),

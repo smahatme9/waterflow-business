@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../core/services/notification_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../data/models/customer_model.dart';
 import '../../data/models/enums.dart';
 import '../../data/models/order_model.dart';
 import '../../data/models/staff_model.dart';
 import '../../data/repositories/providers.dart';
+import '../deliveries/quick_delivery_sheet.dart';
 
 class OrdersScreen extends ConsumerWidget {
   const OrdersScreen({super.key});
@@ -32,97 +33,101 @@ class OrdersScreen extends ConsumerWidget {
     final qtyCtrl = TextEditingController(text: '2');
     final noteCtrl = TextEditingController();
 
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          title: const Text('New Water Order'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (role != UserRole.customer) ...[
+    try {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setState) => AlertDialog(
+            title: const Text('New Water Order'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (role != UserRole.customer) ...[
+                    DropdownButtonFormField(
+                      isExpanded: true,
+                      value: selectedCustomer,
+                      decoration: const InputDecoration(labelText: 'Customer'),
+                      items: customers
+                          .map((c) => DropdownMenuItem(
+                                value: c,
+                                child: Text(c.name, overflow: TextOverflow.ellipsis),
+                              ))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => selectedCustomer = v);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   DropdownButtonFormField(
                     isExpanded: true,
-                    value: selectedCustomer,
-                    decoration: const InputDecoration(labelText: 'Customer'),
-                    items: customers
-                        .map((c) => DropdownMenuItem(
-                              value: c,
-                              child: Text(c.name, overflow: TextOverflow.ellipsis),
+                    value: selectedProduct,
+                    decoration: const InputDecoration(labelText: 'Product'),
+                    items: products
+                        .map((p) => DropdownMenuItem(
+                              value: p,
+                              child: Text(p.name, overflow: TextOverflow.ellipsis),
                             ))
                         .toList(),
                     onChanged: (v) {
-                      if (v != null) setState(() => selectedCustomer = v);
+                      if (v != null) setState(() => selectedProduct = v);
                     },
                   ),
                   const SizedBox(height: 8),
+                  TextField(
+                    controller: qtyCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Quantity'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: noteCtrl,
+                    decoration: const InputDecoration(labelText: 'Note (Optional)'),
+                  ),
                 ],
-                DropdownButtonFormField(
-                  isExpanded: true,
-                  value: selectedProduct,
-                  decoration: const InputDecoration(labelText: 'Product'),
-                  items: products
-                      .map((p) => DropdownMenuItem(
-                            value: p,
-                            child: Text(p.name, overflow: TextOverflow.ellipsis),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => selectedProduct = v);
-                  },
-                ),
-                const SizedBox(height: 8),
-                TextField(controller: qtyCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Quantity')),
-                const SizedBox(height: 8),
-                TextField(controller: noteCtrl, decoration: const InputDecoration(labelText: 'Note (Optional)')),
-              ],
+              ),
             ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Place Order')),
+            ],
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Place Order')),
-          ],
         ),
-      ),
-    );
+      );
 
-    if (ok == true) {
-      try {
-        final now = DateTime.now().millisecondsSinceEpoch;
-        final qty = int.tryParse(qtyCtrl.text.trim()) ?? 1;
-        final order = OrderModel(
-          id: 'ord_$now',
-          customerId: selectedCustomer.id,
-          customerName: selectedCustomer.name,
-          customerPhone: selectedCustomer.phone,
-          productId: selectedProduct.id,
-          productName: selectedProduct.name,
-          quantity: qty > 0 ? qty : 1,
-          status: OrderStatus.pending,
-          scheduledAt: now,
-          createdAt: now,
-          note: noteCtrl.text.trim(),
-        );
-        await ref.read(waterRepositoryProvider).saveOrder(order);
+      if (ok == true) {
         try {
-          await NotificationService.instance.showOrderAlarm(
-            id: now ~/ 1000,
-            orderId: order.id,
-            title: 'New Order: ${order.customerName}',
-            body: '${order.quantity}x ${order.productName}',
+          final now = DateTime.now().millisecondsSinceEpoch;
+          final qty = int.tryParse(qtyCtrl.text.trim()) ?? 1;
+          final order = OrderModel(
+            id: 'ord_$now',
+            customerId: selectedCustomer.id,
+            customerName: selectedCustomer.name,
+            customerPhone: selectedCustomer.phone,
+            productId: selectedProduct.id,
+            productName: selectedProduct.name,
+            quantity: qty > 0 ? qty : 1,
+            status: OrderStatus.pending,
+            scheduledAt: now,
+            createdAt: now,
+            note: noteCtrl.text.trim(),
           );
-        } catch (_) {
-          // Ignore notification errors in tests or when permission is not granted.
-        }
-        triggerRefresh(ref);
-      } catch (e) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not place order: $e')),
-          );
+          // BUG-15: Do NOT fire showOrderAlarm on the submitter's own device;
+          // Vendor/Staff devices trigger alarms via the RTDB pending-order stream.
+          await ref.read(waterRepositoryProvider).saveOrder(order);
+          triggerRefresh(ref);
+        } catch (e) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not place order: $e')),
+            );
+          }
         }
       }
+    } finally {
+      qtyCtrl.dispose();
+      noteCtrl.dispose();
     }
   }
 
@@ -151,6 +156,54 @@ class OrdersScreen extends ConsumerWidget {
             SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not assign staff: $e')),
           );
         }
+      }
+    }
+  }
+
+  /// Opens a pre-filled QuickDeliverySheet and marks the order delivered ONLY
+  /// after the delivery entry is actually saved (BUG-15).
+  Future<void> _markOrderDelivered(
+    BuildContext context,
+    WidgetRef ref,
+    OrderModel order,
+    List<CustomerModel> customers,
+  ) async {
+    try {
+      final repo = ref.read(waterRepositoryProvider);
+      final customer = customers.where((c) => c.id == order.customerId).firstOrNull ??
+          await repo.getCustomerById(order.customerId);
+      if (customer == null) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              backgroundColor: AppTheme.dangerRed,
+              content: Text('Customer record not found for this order.'),
+            ),
+          );
+        }
+        return;
+      }
+      if (!context.mounted) return;
+      final saved = await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => QuickDeliverySheet(
+          customer: customer,
+          initialProductId: order.productId,
+          initialDelivered: order.quantity,
+          initialReturned: 0,
+        ),
+      );
+      if (saved == true) {
+        await repo.updateOrderStatus(order.id, OrderStatus.delivered);
+        triggerRefresh(ref);
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Update failed: $e')),
+        );
       }
     }
   }
@@ -244,18 +297,7 @@ class OrdersScreen extends ConsumerWidget {
                               ),
                             if (o.status != OrderStatus.delivered && o.status != OrderStatus.cancelled)
                               FilledButton(
-                                onPressed: () async {
-                                  try {
-                                    await ref.read(waterRepositoryProvider).updateOrderStatus(o.id, OrderStatus.delivered);
-                                    triggerRefresh(ref);
-                                  } catch (e) {
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Update failed: $e')),
-                                      );
-                                    }
-                                  }
-                                },
+                                onPressed: () => _markOrderDelivered(context, ref, o, customers),
                                 child: const Text('Mark Delivered'),
                               ),
                             IconButton(

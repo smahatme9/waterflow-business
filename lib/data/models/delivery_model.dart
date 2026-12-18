@@ -81,14 +81,35 @@ class DeliveryModel {
       };
 
   factory DeliveryModel.fromJson(String id, Map<dynamic, dynamic> json) {
-    final rawItems = json['items'] as List<dynamic>? ?? [];
+    final rawItems = json['items'];
+    final items = <DeliveryItem>[];
+    if (rawItems is List) {
+      for (final e in rawItems) {
+        if (e is Map) {
+          items.add(DeliveryItem.fromJson(e));
+        }
+      }
+    } else if (rawItems is Map) {
+      final entries = rawItems.entries.toList()
+        ..sort((a, b) {
+          final ai = int.tryParse(a.key.toString());
+          final bi = int.tryParse(b.key.toString());
+          if (ai != null && bi != null) return ai.compareTo(bi);
+          return a.key.toString().compareTo(b.key.toString());
+        });
+      for (final entry in entries) {
+        if (entry.value is Map) {
+          items.add(DeliveryItem.fromJson(entry.value as Map<dynamic, dynamic>));
+        }
+      }
+    }
     return DeliveryModel(
       id: id,
       customerId: (json['customerId'] ?? '').toString(),
       customerName: (json['customerName'] ?? '').toString(),
       staffId: (json['staffId'] ?? '').toString(),
       dateKey: (json['dateKey'] ?? '').toString(),
-      items: rawItems.map((e) => DeliveryItem.fromJson(e as Map<dynamic, dynamic>)).toList(),
+      items: items,
       amountPaid: (json['amountPaid'] as num?)?.toDouble() ?? 0.0,
       paymentMode: PaymentMode.fromKey(json['paymentMode']?.toString()),
       lat: (json['lat'] as num?)?.toDouble() ?? 0.0,

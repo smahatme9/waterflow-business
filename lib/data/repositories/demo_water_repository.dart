@@ -318,6 +318,9 @@ class DemoWaterRepository implements WaterRepository {
   }
 
   @override
+  Stream<OrderModel> watchNewPendingOrders({required int sinceMs}) => const Stream<OrderModel>.empty();
+
+  @override
   Future<List<BillModel>> getBills({String? customerId}) async {
     final filtered = customerId == null
         ? List<BillModel>.from(_bills)
