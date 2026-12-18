@@ -89,7 +89,9 @@ class CustomerDetailScreen extends ConsumerWidget {
                           Text('Login PIN: ${customer.pin}', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
                         const SizedBox(height: 8),
                         Text(
-                          'Due: ${AppFormatters.currency(customer.dueAmount)}',
+                          customer.dueAmount < 0
+                              ? 'Advance Credit: ${AppFormatters.currency(customer.dueAmount.abs())}'
+                              : 'Due: ${AppFormatters.currency(customer.dueAmount)}',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,

@@ -15,16 +15,19 @@ class BalanceCalculator {
     return customer.customRates[product.id] ?? product.unitPrice;
   }
 
+  /// Applies a delivery to [customer] without clamping `dueAmount` or
+  /// `jarBalances` at 0, so negative `dueAmount` represents Advance Credit and
+  /// `revertDelivery(applyDelivery(c, d), d)` is an exact inverse (BUG-16).
   static CustomerModel applyDelivery(CustomerModel customer, DeliveryModel delivery) {
     final balances = Map<String, int>.from(customer.jarBalances);
     for (final item in delivery.items) {
       final current = balances[item.productId] ?? 0;
-      balances[item.productId] = (current + item.delivered - item.emptyReturned).clamp(0, 100000);
+      balances[item.productId] = current + item.delivered - item.emptyReturned;
     }
     final newDue = customer.dueAmount + delivery.dueDelta;
     return customer.copyWith(
       jarBalances: balances,
-      dueAmount: newDue < 0 ? 0.0 : newDue,
+      dueAmount: newDue,
     );
   }
 
@@ -32,13 +35,53 @@ class BalanceCalculator {
     final balances = Map<String, int>.from(customer.jarBalances);
     for (final item in delivery.items) {
       final current = balances[item.productId] ?? 0;
-      balances[item.productId] = (current - item.delivered + item.emptyReturned).clamp(0, 100000);
+      balances[item.productId] = current - item.delivered + item.emptyReturned;
     }
     final newDue = customer.dueAmount - delivery.dueDelta;
     return customer.copyWith(
       jarBalances: balances,
-      dueAmount: newDue < 0 ? 0.0 : newDue,
+      dueAmount: newDue,
     );
+  }
+
+  /// Remaining unpaid amount on [bill] that should be deducted from customer due
+  /// when marking [bill] paid (BUG-06).
+  static double billUnpaidDelta(BillModel bill) {
+    final delta = bill.totalAmount - bill.paidAmount;
+    return delta > 0 ? delta : 0.0;
+  }
+
+  /// Filters [deliveries] strictly to the customer and `[periodStart..periodEnd]`
+  /// range of [bill] (BUG-07).
+  static List<DeliveryModel> deliveriesForBillPeriod(
+    List<DeliveryModel> deliveries,
+    BillModel bill,
+  ) {
+    return deliveries
+        .where(
+          (d) =>
+              d.customerId == bill.customerId &&
+              d.dateKey.compareTo(bill.periodStart) >= 0 &&
+              d.dateKey.compareTo(bill.periodEnd) <= 0,
+        )
+        .toList();
+  }
+
+  /// Finds an existing bill with the same customer and billing period (BUG-16).
+  static BillModel? findDuplicateBill(
+    List<BillModel> bills, {
+    required String customerId,
+    required String periodStart,
+    required String periodEnd,
+  }) {
+    for (final b in bills) {
+      if (b.customerId == customerId &&
+          b.periodStart == periodStart &&
+          b.periodEnd == periodEnd) {
+        return b;
+      }
+    }
+    return null;
   }
 
   static ProductModel applyDeliveryToInventory(ProductModel product, DeliveryItem item) {

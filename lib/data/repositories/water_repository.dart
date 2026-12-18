@@ -62,6 +62,7 @@ abstract class WaterRepository {
 
   Future<List<BillModel>> getBills({String? customerId});
   Future<void> saveBill(BillModel bill);
+  Future<void> markBillPaid(BillModel bill);
   Future<void> deleteBill(String billId);
 
   Future<List<ExpenseModel>> getExpenses();

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waterflow_business/data/models/customer_model.dart';
 import 'package:waterflow_business/data/models/enums.dart';
+import 'package:waterflow_business/data/models/vendor_model.dart';
 import 'package:waterflow_business/data/repositories/providers.dart';
 import 'package:waterflow_business/features/admin/master_admin_screen.dart';
 import 'package:waterflow_business/features/auth/auth_screen.dart';
@@ -231,5 +232,106 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Please Update the App'), findsOneWidget);
+  });
+
+  testWidgets('QuickDeliverySheet auto-fills paid on Cash/UPI and disables Save on invalid input (BUG-18)', (tester) async {
+    _setPhoneViewport(tester);
+    const customer = CustomerModel(
+      id: 'cust_test',
+      name: 'Test Customer',
+      phone: '9876543210',
+      address: 'Main Road',
+      qrCodeId: 'WF-test',
+      customRates: {'jar_20l': 20.0},
+    );
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(home: Scaffold(body: QuickDeliverySheet(customer: customer))),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Switch to Cash -> Amount Paid auto-fills with total (1 * 20 = 20)
+    await tester.tap(find.text('Cash'));
+    await tester.pumpAndSettle();
+    final paidField = tester.widget<TextField>(
+      find.widgetWithText(TextField, 'Amount Paid (optional, default ₹0)'),
+    );
+    expect(paidField.controller?.text, '20');
+
+    // Switch back to Credit -> resets paid to 0
+    await tester.tap(find.text('Credit'));
+    await tester.pumpAndSettle();
+    expect(paidField.controller?.text, '0');
+
+    // Enter negative rate -> Save Entry button becomes disabled
+    await tester.enterText(find.widgetWithText(TextField, 'Rate (₹)'), '-5');
+    await tester.pumpAndSettle();
+    final saveFinder = find.ancestor(
+      of: find.text('Save Entry'),
+      matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+    );
+    final saveBtn = tester.widget<ButtonStyleButton>(saveFinder.first);
+    expect(saveBtn.onPressed, isNull);
+  });
+
+  testWidgets('Customer dashboard hides UPI button when vendor upiId is blank and shows Advance Credit (BUG-07, BUG-16)', (tester) async {
+    _setPhoneViewport(tester);
+    const blankUpiVendor = VendorModel(
+      id: 'v1',
+      businessName: 'Pure Plant',
+      ownerName: 'Owner',
+      phone: '9999999999',
+      upiId: '',
+      address: 'Road',
+      state: 'Maharashtra',
+      city: 'Amravati',
+      createdAt: 1000,
+    );
+    const dueCustomer = CustomerModel(
+      id: 'cust_due',
+      name: 'Due Customer',
+      phone: '9876543210',
+      address: 'Road',
+      qrCodeId: 'WF-due',
+      dueAmount: 150,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          userRoleProvider.overrideWith((_) => UserRole.customer),
+          currentRefIdProvider.overrideWith((_) => 'cust_due'),
+          vendorProvider.overrideWith((_) async => blankUpiVendor),
+          customersProvider.overrideWith((_) async => [dueCustomer]),
+        ],
+        child: const MaterialApp(home: DashboardScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Pay Due via UPI'), findsNothing);
+
+    const advanceCustomer = CustomerModel(
+      id: 'cust_adv',
+      name: 'Advance Customer',
+      phone: '9876543211',
+      address: 'Road',
+      qrCodeId: 'WF-adv',
+      dueAmount: -75,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          userRoleProvider.overrideWith((_) => UserRole.customer),
+          currentRefIdProvider.overrideWith((_) => 'cust_adv'),
+          vendorProvider.overrideWith((_) async => blankUpiVendor.copyWith(upiId: 'plant@upi')),
+          customersProvider.overrideWith((_) async => [advanceCustomer]),
+        ],
+        child: const MaterialApp(home: DashboardScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Advance Credit'), findsOneWidget);
+    expect(find.textContaining('Pay Due via UPI'), findsNothing);
   });
 }

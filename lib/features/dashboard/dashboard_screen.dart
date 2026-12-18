@@ -56,7 +56,7 @@ class DashboardScreen extends ConsumerWidget {
           UserRole.customer => _CustomerDashboard(
               customers: customers,
               orders: orders,
-              upiId: vendor?.upiId ?? 'aquapure@upi',
+              upiId: vendor?.upiId.trim() ?? '',
               businessName: vendor?.businessName ?? 'WaterFlow Business',
             ),
           UserRole.staff => _StaffDashboard(
@@ -96,7 +96,7 @@ class _VendorDashboard extends StatelessWidget {
         .where((d) => d.paymentMode == PaymentMode.upi)
         .fold<double>(0.0, (s, d) => s + (d.amountPaid as double));
     final pendingOrders = orders.where((o) => o.status == OrderStatus.pending).toList();
-    final totalMarketDue = customers.fold<double>(0.0, (s, c) => s + (c.dueAmount as double));
+    final totalMarketDue = customers.fold<double>(0.0, (s, c) => s + ((c.dueAmount as double) > 0 ? (c.dueAmount as double) : 0.0));
 
     final quickActions = [
       (label: 'Groups', icon: Icons.groups, route: '/groups', color: Colors.indigo),
@@ -310,7 +310,12 @@ class _CustomerDashboard extends ConsumerWidget {
           physics: const NeverScrollableScrollPhysics(),
           children: [
             KpiCard(label: 'My Jars in Use', value: '$jarsInUse', icon: Icons.water_drop, color: AppTheme.primaryBlue),
-            KpiCard(label: 'My Due Amount', value: AppFormatters.currency(dueAmount), icon: Icons.currency_rupee, color: dueAmount > 0 ? AppTheme.dangerRed : AppTheme.successGreen),
+            KpiCard(
+              label: dueAmount < 0 ? 'Advance Credit' : 'My Due Amount',
+              value: AppFormatters.currency(dueAmount.abs()),
+              icon: Icons.currency_rupee,
+              color: dueAmount > 0 ? AppTheme.dangerRed : AppTheme.successGreen,
+            ),
             KpiCard(label: 'My Orders', value: '${myOrders.length}', icon: Icons.receipt_long, color: AppTheme.warningAmber, onTap: () => context.go('/orders')),
             KpiCard(label: 'My Bills', value: 'View PDF', icon: Icons.picture_as_pdf, color: Colors.indigo, onTap: () => context.go('/billing')),
           ],
@@ -328,7 +333,7 @@ class _CustomerDashboard extends ConsumerWidget {
             icon: const Icon(Icons.calendar_month),
             label: const Text('View Monthly Delivery Card'),
           ),
-        if (dueAmount > 0 && me != null) ...[
+        if (dueAmount > 0 && me != null && upiId.trim().isNotEmpty) ...[
           const SizedBox(height: 10),
           OutlinedButton.icon(
             onPressed: () {

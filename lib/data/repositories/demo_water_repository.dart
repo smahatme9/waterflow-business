@@ -337,6 +337,23 @@ class DemoWaterRepository implements WaterRepository {
   }
 
   @override
+  Future<void> markBillPaid(BillModel bill) async {
+    final idx = _bills.indexWhere((b) => b.id == bill.id);
+    if (idx < 0) return;
+    final live = _bills[idx];
+    if (live.status == BillStatus.paid) return;
+    final unpaidDelta = BalanceCalculator.billUnpaidDelta(live);
+    _bills[idx] = live.copyWith(paidAmount: live.totalAmount, status: BillStatus.paid);
+    if (unpaidDelta > 0) {
+      final cIdx = _customers.indexWhere((c) => c.id == live.customerId);
+      if (cIdx >= 0) {
+        final nextDue = (_customers[cIdx].dueAmount - unpaidDelta).clamp(0.0, double.infinity).toDouble();
+        _customers[cIdx] = _customers[cIdx].copyWith(dueAmount: nextDue);
+      }
+    }
+  }
+
+  @override
   Future<void> deleteBill(String billId) async => _bills.removeWhere((b) => b.id == billId);
 
   @override

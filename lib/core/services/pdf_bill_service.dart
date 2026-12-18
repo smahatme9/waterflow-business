@@ -7,9 +7,26 @@ import '../../data/models/bill_model.dart';
 import '../../data/models/customer_model.dart';
 import '../../data/models/delivery_model.dart';
 import '../../data/models/vendor_model.dart';
+import '../utils/balance_calculator.dart';
 import '../utils/formatters.dart';
 
 class PdfBillService {
+  /// Builds the UPI QR payload when vendor has configured a non-empty UPI ID,
+  /// or returns `null` so no fake fallback UPI QR is rendered (BUG-07).
+  static String? buildUpiQrData({
+    required VendorModel vendor,
+    required BillModel bill,
+  }) {
+    final cleanUpiId = vendor.upiId.trim();
+    if (cleanUpiId.isEmpty) return null;
+    return AppFormatters.buildUpiUri(
+      upiId: cleanUpiId,
+      payeeName: vendor.businessName,
+      amount: bill.balanceDue > 0 ? bill.balanceDue : bill.totalAmount,
+      note: 'Bill ${bill.id}',
+    );
+  }
+
   Future<pw.Font?> _tryLoadDevanagariFont() async {
     try {
       final data = await rootBundle.load('assets/fonts/NotoSansDevanagari-Regular.ttf');
@@ -32,12 +49,9 @@ class PdfBillService {
     final doc = pw.Document(theme: theme);
     final generatedAt = AppFormatters.displayDateTime(DateTime.now());
 
-    final upiData = AppFormatters.buildUpiUri(
-      upiId: vendor.upiId.isEmpty ? 'waterflow@upi' : vendor.upiId,
-      payeeName: vendor.businessName,
-      amount: bill.balanceDue > 0 ? bill.balanceDue : bill.totalAmount,
-      note: 'Bill ${bill.id}',
-    );
+    final periodDeliveries = BalanceCalculator.deliveriesForBillPeriod(deliveries, bill);
+    final cleanUpiId = vendor.upiId.trim();
+    final upiData = buildUpiQrData(vendor: vendor, bill: bill);
 
     doc.addPage(
       pw.MultiPage(
@@ -81,7 +95,7 @@ class PdfBillService {
           pw.TableHelper.fromTextArray(
             headers: const ['Date & Time', 'Item', 'Delivered', 'Returned', 'Rate', 'Amount'],
             data: [
-              for (final d in deliveries)
+              for (final d in periodDeliveries)
                 for (final i in d.items)
                   [
                     d.timestamp > 0
@@ -103,21 +117,23 @@ class PdfBillService {
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
-              pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text('Scan to Pay via UPI:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-                  pw.SizedBox(height: 6),
-                  pw.BarcodeWidget(
-                    barcode: pw.Barcode.qrCode(),
-                    data: upiData,
-                    width: 90,
-                    height: 90,
-                  ),
-                  if (vendor.upiId.isNotEmpty)
-                    pw.Text(vendor.upiId, style: const pw.TextStyle(fontSize: 9)),
-                ],
-              ),
+              if (upiData != null)
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text('Scan to Pay via UPI:', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                    pw.SizedBox(height: 6),
+                    pw.BarcodeWidget(
+                      barcode: pw.Barcode.qrCode(),
+                      data: upiData,
+                      width: 90,
+                      height: 90,
+                    ),
+                    pw.Text(cleanUpiId, style: const pw.TextStyle(fontSize: 9)),
+                  ],
+                )
+              else
+                pw.SizedBox(width: 1),
               pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.end,
                 children: [

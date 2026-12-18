@@ -12,6 +12,22 @@ class QuickDeliverySheet extends ConsumerStatefulWidget {
   final CustomerModel customer;
   const QuickDeliverySheet({super.key, required this.customer});
 
+  /// Validation helper for Save button state (BUG-18).
+  static bool canSave({
+    required bool hasProduct,
+    required bool saving,
+    required int delivered,
+    required int returned,
+    required double? rate,
+    required double? paidAmount,
+  }) {
+    if (!hasProduct || saving) return false;
+    if (rate == null || rate < 0) return false;
+    if (paidAmount == null || paidAmount < 0) return false;
+    if (delivered == 0 && returned == 0 && paidAmount <= 0) return false;
+    return true;
+  }
+
   @override
   ConsumerState<QuickDeliverySheet> createState() => _QuickDeliverySheetState();
 }
@@ -56,9 +72,20 @@ class _QuickDeliverySheetState extends ConsumerState<QuickDeliverySheet> {
       }
     }
 
-    final rate = double.tryParse(_rateCtrl.text.trim()) ?? defaultRate;
-    final total = _delivered * rate;
-    final paidAmount = double.tryParse(_paidCtrl.text.trim()) ?? 0.0;
+    final rateText = _rateCtrl.text.trim();
+    final parsedRate = rateText.isEmpty ? null : double.tryParse(rateText);
+    final total = _delivered * (parsedRate != null && parsedRate >= 0 ? parsedRate : 0.0);
+    final paidText = _paidCtrl.text.trim();
+    final parsedPaid = paidText.isEmpty ? 0.0 : double.tryParse(paidText);
+    final paidAmount = parsedPaid ?? 0.0;
+    final canSave = QuickDeliverySheet.canSave(
+      hasProduct: product != null,
+      saving: _saving,
+      delivered: _delivered,
+      returned: _returned,
+      rate: parsedRate,
+      paidAmount: parsedPaid,
+    );
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     final navPadding = MediaQuery.of(context).padding.bottom;
 
@@ -141,7 +168,19 @@ class _QuickDeliverySheetState extends ConsumerState<QuickDeliverySheet> {
                   ButtonSegment(value: PaymentMode.upi, label: Text('UPI')),
                 ],
                 selected: {_mode},
-                onSelectionChanged: (s) => setState(() => _mode = s.first),
+                onSelectionChanged: (s) {
+                  setState(() {
+                    _mode = s.first;
+                    if (_mode == PaymentMode.cash || _mode == PaymentMode.upi) {
+                      final safeTotal = total < 0 ? 0.0 : total;
+                      _paidCtrl.text = safeTotal.toStringAsFixed(
+                        safeTotal == safeTotal.roundToDouble() ? 0 : 2,
+                      );
+                    } else {
+                      _paidCtrl.text = '0';
+                    }
+                  });
+                },
               ),
               const SizedBox(height: 12),
               TextField(
@@ -160,9 +199,12 @@ class _QuickDeliverySheetState extends ConsumerState<QuickDeliverySheet> {
               ),
               const SizedBox(height: 16),
               FilledButton.icon(
-                onPressed: (product == null || _saving)
+                onPressed: !canSave
                     ? null
                     : () async {
+                        final selectedProduct = product!;
+                        final validRate = parsedRate!;
+                        final validPaid = parsedPaid!;
                         setState(() => _saving = true);
                         try {
                           final now = DateTime.now();
@@ -176,15 +218,15 @@ class _QuickDeliverySheetState extends ConsumerState<QuickDeliverySheet> {
                             dateKey: AppFormatters.dateKey(now),
                             items: [
                               DeliveryItem(
-                                productId: product.id,
-                                productName: product.name,
+                                productId: selectedProduct.id,
+                                productName: selectedProduct.name,
                                 delivered: _delivered,
                                 emptyReturned: _returned,
-                                rate: rate,
+                                rate: validRate,
                               ),
                             ],
-                            amountPaid: paidAmount > 0 ? paidAmount : 0.0,
-                            paymentMode: paidAmount > 0 ? _mode : PaymentMode.credit,
+                            amountPaid: validPaid,
+                            paymentMode: _mode,
                             lat: widget.customer.lat,
                             lng: widget.customer.lng,
                             timestamp: now.millisecondsSinceEpoch,

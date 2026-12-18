@@ -10,10 +10,17 @@ import '../../data/models/bill_model.dart';
 import '../../data/models/enums.dart';
 import '../../data/repositories/providers.dart';
 
-class BillingScreen extends ConsumerWidget {
+class BillingScreen extends ConsumerStatefulWidget {
   const BillingScreen({super.key});
 
-  Future<void> _generateBill(BuildContext context, WidgetRef ref) async {
+  @override
+  ConsumerState<BillingScreen> createState() => _BillingScreenState();
+}
+
+class _BillingScreenState extends ConsumerState<BillingScreen> {
+  final Set<String> _busyBillIds = {};
+
+  Future<void> _generateBill() async {
     final customers = ref.read(customersProvider).valueOrNull ?? [];
     final allDeliveries = ref.read(deliveriesProvider).valueOrNull ?? [];
     if (customers.isEmpty) return;
@@ -22,7 +29,7 @@ class BillingScreen extends ConsumerWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
+        builder: (ctx, setLocal) => AlertDialog(
           title: const Text('Generate Monthly PDF Bill'),
           content: DropdownButtonFormField(
             isExpanded: true,
@@ -35,7 +42,7 @@ class BillingScreen extends ConsumerWidget {
                     ))
                 .toList(),
             onChanged: (v) {
-              if (v != null) setState(() => selected = v);
+              if (v != null) setLocal(() => selected = v);
             },
           ),
           actions: [
@@ -46,23 +53,53 @@ class BillingScreen extends ConsumerWidget {
       ),
     );
 
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
     try {
+      final repo = ref.read(waterRepositoryProvider);
       final now = DateTime.now();
       final start = AppFormatters.dateKey(DateTime(now.year, now.month, 1));
       final end = AppFormatters.dateKey(now);
+
+      // BUG-16: Prevent duplicate bill for same customer + periodStart + periodEnd.
+      final existingBills = await repo.getBills(customerId: selected.id);
+      final duplicate = BalanceCalculator.findDuplicateBill(
+        existingBills,
+        customerId: selected.id,
+        periodStart: start,
+        periodEnd: end,
+      );
+      String billId = 'bill_${now.millisecondsSinceEpoch}';
+      if (duplicate != null) {
+        if (!mounted) return;
+        final replace = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Bill Already Exists'),
+            content: Text(
+              'A bill for "${selected.name}" ($start to $end) already exists (${AppFormatters.currency(duplicate.totalAmount)}, ${duplicate.status.label}). Replace it?',
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Replace')),
+            ],
+          ),
+        );
+        if (replace != true) return;
+        billId = duplicate.id;
+      }
+
       final bill = BalanceCalculator.computeBill(
-        id: 'bill_${now.millisecondsSinceEpoch}',
+        id: billId,
         customer: selected,
         deliveries: allDeliveries,
         periodStart: start,
         periodEnd: end,
         createdAt: now.millisecondsSinceEpoch,
       );
-      await ref.read(waterRepositoryProvider).saveBill(bill);
+      await repo.saveBill(bill);
       triggerRefresh(ref);
     } catch (e) {
-      if (context.mounted) {
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not generate bill: $e')),
         );
@@ -70,23 +107,24 @@ class BillingScreen extends ConsumerWidget {
     }
   }
 
-  Future<void> _previewPdf(BuildContext context, WidgetRef ref, BillModel bill) async {
+  Future<void> _previewPdf(BillModel bill) async {
     try {
       final repo = ref.read(waterRepositoryProvider);
       final vendor = await repo.getVendor();
       final cust = await repo.getCustomerById(bill.customerId);
       if (cust == null) return;
-      final dels = await repo.getDeliveries(customerId: cust.id);
+      final allDels = await repo.getDeliveries(customerId: cust.id);
+      final periodDels = BalanceCalculator.deliveriesForBillPeriod(allDels, bill);
       await Printing.layoutPdf(
         onLayout: (_) => ref.read(pdfBillServiceProvider).buildBillBytes(
               vendor: vendor,
               customer: cust,
               bill: bill,
-              deliveries: dels,
+              deliveries: periodDels,
             ),
       );
     } catch (e) {
-      if (context.mounted) {
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not preview PDF: $e')),
         );
@@ -94,19 +132,20 @@ class BillingScreen extends ConsumerWidget {
     }
   }
 
-  Future<void> _shareOnWhatsApp(BuildContext context, WidgetRef ref, BillModel bill) async {
+  Future<void> _shareOnWhatsApp(BillModel bill) async {
     try {
       final repo = ref.read(waterRepositoryProvider);
       final vendor = await repo.getVendor();
       final customer = await repo.getCustomerById(bill.customerId);
       if (customer == null) return;
-      final deliveries = await repo.getDeliveries(customerId: customer.id);
+      final allDels = await repo.getDeliveries(customerId: customer.id);
+      final periodDels = BalanceCalculator.deliveriesForBillPeriod(allDels, bill);
 
       final file = await ref.read(pdfBillServiceProvider).saveTempPdf(
             vendor: vendor,
             customer: customer,
             bill: bill,
-            deliveries: deliveries,
+            deliveries: periodDels,
           );
       final channel = ref.read(billShareChannelProvider);
       final apps = await channel.getInstalledWhatsAppApps();
@@ -116,7 +155,7 @@ class BillingScreen extends ConsumerWidget {
         await Share.shareXFiles([XFile(file.path)], text: 'Water bill for ${customer.name}');
       }
     } catch (e) {
-      if (context.mounted) {
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not share bill: $e')),
         );
@@ -124,8 +163,25 @@ class BillingScreen extends ConsumerWidget {
     }
   }
 
+  Future<void> _markPaid(BillModel bill) async {
+    if (_busyBillIds.contains(bill.id)) return;
+    setState(() => _busyBillIds.add(bill.id));
+    try {
+      await ref.read(waterRepositoryProvider).markBillPaid(bill);
+      triggerRefresh(ref);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Update failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busyBillIds.remove(bill.id));
+    }
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final role = ref.watch(userRoleProvider);
     final refId = ref.watch(currentRefIdProvider);
     final billsAsync = ref.watch(billsProvider);
@@ -139,7 +195,7 @@ class BillingScreen extends ConsumerWidget {
       floatingActionButton: role == UserRole.customer
           ? null
           : FloatingActionButton.extended(
-              onPressed: () => _generateBill(context, ref),
+              onPressed: _generateBill,
               icon: const Icon(Icons.picture_as_pdf),
               label: const Text('Generate Bill'),
             ),
@@ -162,6 +218,7 @@ class BillingScreen extends ConsumerWidget {
             itemCount: bills.length,
             itemBuilder: (_, i) {
               final b = bills[i];
+              final isBusy = _busyBillIds.contains(b.id);
               return Card(
                 margin: const EdgeInsets.only(bottom: 10),
                 child: Padding(
@@ -195,49 +252,44 @@ class BillingScreen extends ConsumerWidget {
                         children: [
                           if (role == UserRole.vendor && b.status != BillStatus.paid)
                             FilledButton.tonalIcon(
-                              onPressed: () async {
-                                try {
-                                  await ref.read(waterRepositoryProvider).saveBill(
-                                        b.copyWith(paidAmount: b.totalAmount, status: BillStatus.paid),
-                                      );
-                                  triggerRefresh(ref);
-                                } catch (e) {
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Update failed: $e')),
-                                    );
-                                  }
-                                }
-                              },
-                              icon: const Icon(Icons.check_circle_outline, size: 16),
+                              onPressed: isBusy ? null : () => _markPaid(b),
+                              icon: isBusy
+                                  ? const SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                    )
+                                  : const Icon(Icons.check_circle_outline, size: 16),
                               label: const Text('Mark Paid'),
                             ),
                           IconButton(
                             tooltip: 'Print / Preview PDF',
                             icon: const Icon(Icons.print_outlined),
-                            onPressed: () => _previewPdf(context, ref, b),
+                            onPressed: () => _previewPdf(b),
                           ),
                           IconButton(
                             tooltip: 'Share on WhatsApp',
                             icon: const Icon(Icons.share, color: AppTheme.successGreen),
-                            onPressed: () => _shareOnWhatsApp(context, ref, b),
+                            onPressed: () => _shareOnWhatsApp(b),
                           ),
                           if (role == UserRole.vendor)
                             IconButton(
                               tooltip: 'Delete Bill',
                               icon: const Icon(Icons.delete_outline, color: AppTheme.dangerRed),
-                              onPressed: () async {
-                                try {
-                                  await ref.read(waterRepositoryProvider).deleteBill(b.id);
-                                  triggerRefresh(ref);
-                                } catch (e) {
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Delete failed: $e')),
-                                    );
-                                  }
-                                }
-                              },
+                              onPressed: isBusy
+                                  ? null
+                                  : () async {
+                                      try {
+                                        await ref.read(waterRepositoryProvider).deleteBill(b.id);
+                                        triggerRefresh(ref);
+                                      } catch (e) {
+                                        if (mounted) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Delete failed: $e')),
+                                          );
+                                        }
+                                      }
+                                    },
                             ),
                         ],
                       ),

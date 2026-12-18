@@ -208,13 +208,16 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Text(
-                              AppFormatters.currency(c.dueAmount),
+                              AppFormatters.currency(c.dueAmount.abs()),
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
                                 color: c.dueAmount > 0 ? AppTheme.dangerRed : AppTheme.successGreen,
                               ),
                             ),
-                            Text(c.dueAmount > 0 ? 'Due' : 'Clear', style: const TextStyle(fontSize: 11)),
+                            Text(
+                              c.dueAmount > 0 ? 'Due' : (c.dueAmount < 0 ? 'Advance' : 'Clear'),
+                              style: const TextStyle(fontSize: 11),
+                            ),
                           ],
                         ),
                         onTap: () => context.push('/customers/${c.id}'),

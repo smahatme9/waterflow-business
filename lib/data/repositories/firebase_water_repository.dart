@@ -568,6 +568,41 @@ class FirebaseWaterRepository implements WaterRepository {
       _node('bills').child(bill.id).set(bill.toJson()).timeout(_timeout);
 
   @override
+  Future<void> markBillPaid(BillModel bill) async {
+    double unpaidDelta = 0.0;
+    final billTx = await _node('bills').child(bill.id).runTransaction((currentData) {
+      if (currentData is! Map) return Transaction.abort();
+      final current = Map<String, dynamic>.fromEntries(
+        currentData.entries.map((e) => MapEntry(e.key.toString(), e.value)),
+      );
+      if (current['status']?.toString() == BillStatus.paid.key) {
+        return Transaction.abort();
+      }
+      final total = (current['totalAmount'] as num?)?.toDouble() ?? bill.totalAmount;
+      final paid = (current['paidAmount'] as num?)?.toDouble() ?? bill.paidAmount;
+      unpaidDelta = (total - paid).clamp(0.0, double.infinity).toDouble();
+      current['paidAmount'] = total;
+      current['status'] = BillStatus.paid.key;
+      return Transaction.success(current);
+    }).timeout(_timeout);
+
+    if (!billTx.committed || unpaidDelta <= 0 || bill.customerId.trim().isEmpty) {
+      return;
+    }
+
+    await _node('customers').child(bill.customerId).runTransaction((currentData) {
+      if (currentData is! Map) return Transaction.abort();
+      final current = Map<String, dynamic>.fromEntries(
+        currentData.entries.map((e) => MapEntry(e.key.toString(), e.value)),
+      );
+      final oldDue = (current['dueAmount'] as num?)?.toDouble() ?? 0.0;
+      final nextDue = (oldDue - unpaidDelta).clamp(0.0, double.infinity).toDouble();
+      current['dueAmount'] = nextDue;
+      return Transaction.success(current);
+    }).timeout(_timeout);
+  }
+
+  @override
   Future<void> deleteBill(String billId) =>
       _node('bills').child(billId).remove().timeout(_timeout);
 
