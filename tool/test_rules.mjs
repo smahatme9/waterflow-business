@@ -184,5 +184,22 @@ t('vendor can delete a customer', ALLOW, 'write', 'customers/vA/c1', 'vA', null)
 t('customer cannot write customers', DENY, 'write', 'customers/vA/c1', 'cA1', { name: 'x' });
 t('vendor B cannot touch plant A customers', DENY, 'write', 'customers/vA/c1', 'vB', { name: 'x' });
 
+// ---- BUG-17 Master Admin cascade delete paths
+t('admin can read staff/vA before cascade delete', ALLOW, 'read', 'staff/vA', 'admin1');
+t('admin can read customers/vA before cascade delete', ALLOW, 'read', 'customers/vA', 'admin1');
+t('admin can read deliveries/vA before cascade delete', ALLOW, 'read', 'deliveries/vA', 'admin1');
+t('admin can read orders/vA before cascade delete', ALLOW, 'read', 'orders/vA', 'admin1');
+t('admin can read bills/vA before cascade delete', ALLOW, 'read', 'bills/vA', 'admin1');
+for (const tree of ['vendors', 'products', 'groups', 'staff', 'deliveries', 'expenses', 'maintenance', 'vehicleLoads']) {
+  t(`admin can delete direct subtree ${tree}/vA`, ALLOW, 'write', `${tree}/vA`, 'admin1', null);
+}
+t('admin cannot delete customers/vA directly (child rule only)', DENY, 'write', 'customers/vA', 'admin1', null);
+t('admin can delete customers/vA/c1', ALLOW, 'write', 'customers/vA/c1', 'admin1', null);
+t('admin can delete customerDeliveries/vA/c1', ALLOW, 'write', 'customerDeliveries/vA/c1', 'admin1', null);
+t('admin can delete orders/vA/o1', ALLOW, 'write', 'orders/vA/o1', 'admin1', null);
+t('admin can delete bills/vA/b1', ALLOW, 'write', 'bills/vA/b1', 'admin1', null);
+t('admin can delete linked users/sA', ALLOW, 'write', 'users/sA', 'admin1', null);
+t('admin can delete usedPhones/919876543210', ALLOW, 'write', 'usedPhones/919876543210', 'admin1', null);
+
 console.log(`\nRules tests: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -156,33 +156,54 @@ class FirebaseWaterRepository implements WaterRepository {
   Future<void> saveVendorById(VendorModel vendor) =>
       _db.ref('vendors/${vendor.id}').set(vendor.toJson()).timeout(_timeout);
 
-  /// All RTDB root subtrees scoped by `$vendorId` that must be purged when
-  /// Master Admin deletes a vendor.
-  static const List<String> vendorSubtrees = [
+  /// RTDB subtrees where `database.rules.json` grants Admin `.write` directly
+  /// on `<tree>/$vendorId`. The remaining 4 subtrees (`customers`,
+  /// `customerDeliveries`, `orders`, `bills`) define `.write` on child nodes
+  /// (`$customerId`, `$orderId`, `$billId`), so we delete those at child level.
+  static const List<String> vendorDirectSubtrees = [
     'vendors',
     'products',
     'groups',
     'staff',
-    'customers',
     'deliveries',
-    'customerDeliveries',
-    'orders',
-    'bills',
     'expenses',
     'maintenance',
     'vehicleLoads',
   ];
 
   /// Builds one atomic multi-path update map that deletes all vendor data
-  /// subtrees, every linked `users/{uid}` profile, and optionally `usedPhones`.
+  /// subtrees (respecting child-level `.write` rules on `customers`,
+  /// `customerDeliveries`, `orders`, and `bills`), every linked `users/{uid}`
+  /// profile, and optionally `usedPhones`.
   static Map<String, Object?> vendorCascadeDeleteUpdates({
     required String targetVendorId,
+    Iterable<String> customerIds = const [],
+    Iterable<String> mirrorCustomerIds = const [],
+    Iterable<String> orderIds = const [],
+    Iterable<String> billIds = const [],
     Iterable<String> userUids = const [],
     String? normalizedPhone,
   }) {
     final updates = <String, Object?>{};
-    for (final tree in vendorSubtrees) {
+    for (final tree in vendorDirectSubtrees) {
       updates['$tree/$targetVendorId'] = null;
+    }
+    final cleanCustomerIds = customerIds.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet();
+    for (final cid in cleanCustomerIds) {
+      updates['customers/$targetVendorId/$cid'] = null;
+    }
+    final allMirrorCids = <String>{
+      ...cleanCustomerIds,
+      ...mirrorCustomerIds.map((id) => id.trim()).where((id) => id.isNotEmpty),
+    };
+    for (final cid in allMirrorCids) {
+      updates['customerDeliveries/$targetVendorId/$cid'] = null;
+    }
+    for (final oid in orderIds.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet()) {
+      updates['orders/$targetVendorId/$oid'] = null;
+    }
+    for (final bid in billIds.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet()) {
+      updates['bills/$targetVendorId/$bid'] = null;
     }
     final allUids = <String>{
       targetVendorId,
@@ -195,6 +216,17 @@ class FirebaseWaterRepository implements WaterRepository {
       updates['usedPhones/${normalizedPhone.trim()}'] = null;
     }
     return updates;
+  }
+
+  /// Extracts non-empty top-level child keys from a raw RTDB snapshot map.
+  static Set<String> extractMapKeys(Object? rawMap) {
+    final keys = <String>{};
+    if (rawMap is! Map) return keys;
+    for (final key in rawMap.keys) {
+      final s = key.toString().trim();
+      if (s.isNotEmpty) keys.add(s);
+    }
+    return keys;
   }
 
   /// Extracts non-empty `authUid` values from a raw `staff/{vid}` or
@@ -211,24 +243,64 @@ class FirebaseWaterRepository implements WaterRepository {
     return uids;
   }
 
+  /// Extracts distinct `customerId` values from a raw `deliveries/{vid}`
+  /// snapshot (`{dateKey: {deliveryId: {customerId: ...}}}`) so stale
+  /// `customerDeliveries/{vid}/{cid}` mirrors are also cleaned up.
+  static Set<String> extractDeliveryCustomerIds(Object? rawMap) {
+    final cids = <String>{};
+    if (rawMap is! Map) return cids;
+    for (final dayMap in rawMap.values) {
+      if (dayMap is! Map) continue;
+      for (final delivery in dayMap.values) {
+        if (delivery is Map) {
+          final cid = (delivery['customerId'] ?? '').toString().trim();
+          if (cid.isNotEmpty) cids.add(cid);
+        }
+      }
+    }
+    return cids;
+  }
+
   @override
   Future<void> deleteVendor(String targetVendorId, {String? normalizedPhone}) async {
-    final linkedUids = <String>{};
-    try {
-      final staffSnap = await _get(_db.ref('staff/$targetVendorId'));
-      if (staffSnap.exists) {
-        linkedUids.addAll(extractAuthUids(staffSnap.value));
+    Future<DataSnapshot?> safeGet(String path) async {
+      try {
+        return await _get(_db.ref(path));
+      } catch (_) {
+        return null;
       }
-    } catch (_) {}
-    try {
-      final custSnap = await _get(_db.ref('customers/$targetVendorId'));
-      if (custSnap.exists) {
-        linkedUids.addAll(extractAuthUids(custSnap.value));
-      }
-    } catch (_) {}
+    }
+
+    final snaps = await Future.wait([
+      safeGet('staff/$targetVendorId'),
+      safeGet('customers/$targetVendorId'),
+      safeGet('deliveries/$targetVendorId'),
+      safeGet('orders/$targetVendorId'),
+      safeGet('bills/$targetVendorId'),
+    ]);
+
+    final staffSnap = snaps[0];
+    final custSnap = snaps[1];
+    final delivSnap = snaps[2];
+    final orderSnap = snaps[3];
+    final billSnap = snaps[4];
+
+    final linkedUids = <String>{
+      if (staffSnap?.exists == true) ...extractAuthUids(staffSnap!.value),
+      if (custSnap?.exists == true) ...extractAuthUids(custSnap!.value),
+    };
+    final customerIds = custSnap?.exists == true ? extractMapKeys(custSnap!.value) : const <String>{};
+    final deliveryCustomerIds =
+        delivSnap?.exists == true ? extractDeliveryCustomerIds(delivSnap!.value) : const <String>{};
+    final orderIds = orderSnap?.exists == true ? extractMapKeys(orderSnap!.value) : const <String>{};
+    final billIds = billSnap?.exists == true ? extractMapKeys(billSnap!.value) : const <String>{};
 
     final updates = vendorCascadeDeleteUpdates(
       targetVendorId: targetVendorId,
+      customerIds: customerIds,
+      mirrorCustomerIds: deliveryCustomerIds,
+      orderIds: orderIds,
+      billIds: billIds,
       userUids: linkedUids,
       normalizedPhone: normalizedPhone,
     );

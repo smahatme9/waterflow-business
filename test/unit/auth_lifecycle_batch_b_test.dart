@@ -103,23 +103,57 @@ void main() {
     });
   });
 
-  group('BUG-17: vendor cascade delete updates & extractAuthUids', () {
-    test('vendorCascadeDeleteUpdates nulls all 12 subtrees, users, and usedPhones', () {
+  group('BUG-17: vendor cascade delete updates & extract helpers', () {
+    test('vendorCascadeDeleteUpdates uses direct subtrees + child paths for rule-scoped trees', () {
       final updates = FirebaseWaterRepository.vendorCascadeDeleteUpdates(
         targetVendorId: 'vA',
+        customerIds: const ['c1', 'c2'],
+        mirrorCustomerIds: const ['c2', 'c_deleted'],
+        orderIds: const ['o1'],
+        billIds: const ['b1'],
         userUids: const ['u_staff1', 'u_cust1', 'vA', '  ', 'u_staff1'],
         normalizedPhone: '919876543210',
       );
 
-      for (final tree in FirebaseWaterRepository.vendorSubtrees) {
+      for (final tree in FirebaseWaterRepository.vendorDirectSubtrees) {
         expect(updates.containsKey('$tree/vA'), isTrue, reason: 'Missing $tree/vA');
         expect(updates['$tree/vA'], isNull);
       }
+      // Child-rule trees must NOT write at the parent `$vendorId` path (which rules deny).
+      expect(updates.containsKey('customers/vA'), isFalse);
+      expect(updates.containsKey('customerDeliveries/vA'), isFalse);
+      expect(updates.containsKey('orders/vA'), isFalse);
+      expect(updates.containsKey('bills/vA'), isFalse);
+
+      expect(updates['customers/vA/c1'], isNull);
+      expect(updates['customers/vA/c2'], isNull);
+      expect(updates['customerDeliveries/vA/c1'], isNull);
+      expect(updates['customerDeliveries/vA/c2'], isNull);
+      expect(updates['customerDeliveries/vA/c_deleted'], isNull);
+      expect(updates['orders/vA/o1'], isNull);
+      expect(updates['bills/vA/b1'], isNull);
       expect(updates['users/vA'], isNull);
       expect(updates['users/u_staff1'], isNull);
       expect(updates['users/u_cust1'], isNull);
       expect(updates['usedPhones/919876543210'], isNull);
-      expect(updates.length, FirebaseWaterRepository.vendorSubtrees.length + 3 + 1);
+      expect(updates.length, FirebaseWaterRepository.vendorDirectSubtrees.length + 2 + 3 + 1 + 1 + 3 + 1);
+    });
+
+    test('extractMapKeys and extractDeliveryCustomerIds handle nested and malformed data', () {
+      expect(FirebaseWaterRepository.extractMapKeys({'c1': {}, 'c2': {}, '  ': {}}), {'c1', 'c2'});
+      expect(FirebaseWaterRepository.extractMapKeys(null), isEmpty);
+
+      final cids = FirebaseWaterRepository.extractDeliveryCustomerIds({
+        '2026-12-18': {
+          'd1': {'customerId': 'c1'},
+          'd2': {'customerId': 'c_old'},
+          'd3': {'customerId': ' '},
+          'bad': 'str',
+        },
+        'bad_day': 123,
+      });
+      expect(cids, {'c1', 'c_old'});
+      expect(FirebaseWaterRepository.extractDeliveryCustomerIds(null), isEmpty);
     });
 
     test('extractAuthUids ignores missing/blank/non-map entries', () {
