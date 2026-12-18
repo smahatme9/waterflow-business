@@ -1,10 +1,10 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/constants/app_constants.dart';
+import '../../core/services/account_provision_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/enums.dart';
@@ -46,18 +46,33 @@ class SubscriptionLockedScreen extends ConsumerWidget {
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
-  Future<void> _signOut(BuildContext context, WidgetRef ref) async {
+  Future<void> _refreshStatus(BuildContext context, WidgetRef ref) async {
     try {
-      await FirebaseAuth.instance.signOut();
-    } catch (_) {}
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(AppConstants.prefLastRole);
-    await prefs.remove(AppConstants.prefVendorId);
-    await prefs.remove(AppConstants.prefRefId);
-    await prefs.remove(AppConstants.prefPlantCode);
-    await prefs.remove(AppConstants.prefSubActive);
-    await prefs.remove(AppConstants.prefSubExpiresAt);
-    ref.read(isAuthenticatedProvider.notifier).state = false;
+      final vendor = await ref.read(waterRepositoryProvider).getVendor();
+      final subValid = vendor.isSubscriptionValid;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(AppConstants.prefSubActive, subValid);
+      await prefs.setInt(AppConstants.prefSubExpiresAt, vendor.expiresAt);
+      ref.read(subscriptionExpiresAtProvider.notifier).state = vendor.expiresAt;
+      ref.read(subscriptionActiveProvider.notifier).state = subValid;
+      if (subValid && context.mounted) {
+        context.go('/dashboard');
+      } else if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Subscription is still inactive. Contact support if already paid.')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not check status: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _signOut(BuildContext context, WidgetRef ref) async {
+    await AccountProvisionService.signOutAndClearSession(ref);
     if (context.mounted) context.go('/auth');
   }
 
@@ -127,7 +142,13 @@ class SubscriptionLockedScreen extends ConsumerWidget {
                   style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                 ),
               ],
-              const SizedBox(height: 20),
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: () => _refreshStatus(context, ref),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Check Renewal Status'),
+              ),
+              const SizedBox(height: 10),
               OutlinedButton.icon(
                 onPressed: () => _signOut(context, ref),
                 icon: const Icon(Icons.logout),

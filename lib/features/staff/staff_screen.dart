@@ -2,16 +2,25 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../data/models/enums.dart';
 import '../../data/models/staff_model.dart';
 import '../../data/repositories/providers.dart';
 
-class StaffScreen extends ConsumerWidget {
+class StaffScreen extends ConsumerStatefulWidget {
   const StaffScreen({super.key});
+
+  @override
+  ConsumerState<StaffScreen> createState() => _StaffScreenState();
+}
+
+class _StaffScreenState extends ConsumerState<StaffScreen> {
+  bool _busy = false;
 
   String _generatePin() => '${1000 + Random().nextInt(9000)}';
 
-  Future<void> _shareLoginOnWhatsApp(BuildContext context, WidgetRef ref, StaffModel s) async {
+  Future<void> _shareLoginOnWhatsApp(StaffModel s) async {
     final phone = AppFormatters.normalizePhone(s.phone);
     if (phone.length < 10) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -19,81 +28,227 @@ class StaffScreen extends ConsumerWidget {
       );
       return;
     }
-    final vendor = ref.read(vendorProvider).valueOrNull;
-    final code = vendor?.plantCode.isNotEmpty == true ? vendor!.plantCode : ref.read(plantCodeProvider);
     final msg = Uri.encodeComponent(
       'Hello ${s.name},\n'
       'Your WaterFlow Business delivery staff login is ready!\n\n'
-      'Plant Code: ${code.isNotEmpty ? code : '-'}\n'
       'Mobile: ${s.phone}\n'
       '4-Digit PIN: ${s.pin.isNotEmpty ? s.pin : 'Ask Owner'}\n\n'
-      'Open WaterFlow Business > Staff / Customer tab > Enter details above to start deliveries.',
+      'Open WaterFlow Business > Staff / Customer tab > Enter your Mobile Number and 4-Digit PIN to login.',
     );
     await launchUrl(Uri.parse('https://wa.me/$phone?text=$msg'), mode: LaunchMode.externalApplication);
   }
 
-  Future<void> _addStaffDialog(BuildContext context, WidgetRef ref) async {
-    final nameCtrl = TextEditingController();
-    final phoneCtrl = TextEditingController();
-    final vehicleCtrl = TextEditingController();
-    final pinCtrl = TextEditingController(text: _generatePin());
+  Future<void> _staffDialog({StaffModel? existing}) async {
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final phoneCtrl = TextEditingController(text: existing?.phone ?? '');
+    final vehicleCtrl = TextEditingController(text: existing?.assignedVehicle ?? '');
+    final pinCtrl = TextEditingController(
+      text: (existing?.pin.length == 4) ? existing!.pin : _generatePin(),
+    );
+    String? dialogError;
 
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Delivery Staff'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Name *')),
-              const SizedBox(height: 8),
-              TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: '10-digit Mobile *')),
-              const SizedBox(height: 8),
-              TextField(controller: vehicleCtrl, decoration: const InputDecoration(labelText: 'Vehicle Number')),
-              const SizedBox(height: 8),
-              TextField(
-                controller: pinCtrl,
-                keyboardType: TextInputType.number,
-                maxLength: 4,
-                decoration: const InputDecoration(labelText: '4-Digit Login PIN', counterText: ''),
-              ),
-            ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(existing == null ? 'Add Delivery Staff' : 'Edit Delivery Staff'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(labelText: 'Name *'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  enabled: existing == null,
+                  decoration: InputDecoration(
+                    labelText: '10-digit Mobile *',
+                    helperText: existing != null ? 'Mobile number is tied to login' : null,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: vehicleCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(labelText: 'Vehicle Number'),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: pinCtrl,
+                        keyboardType: TextInputType.number,
+                        maxLength: 4,
+                        decoration: const InputDecoration(
+                          labelText: '4-Digit Login PIN *',
+                          counterText: '',
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Generate PIN',
+                      onPressed: () => setLocal(() => pinCtrl.text = _generatePin()),
+                      icon: const Icon(Icons.refresh),
+                    ),
+                  ],
+                ),
+                if (dialogError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(dialogError!, style: const TextStyle(color: AppTheme.dangerRed, fontSize: 12)),
+                ],
+              ],
+            ),
           ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                final rawDigits = phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+                final digits = rawDigits.length > 10 ? rawDigits.substring(rawDigits.length - 10) : rawDigits;
+                final pin = pinCtrl.text.trim();
+                if (nameCtrl.text.trim().isEmpty) {
+                  setLocal(() => dialogError = 'Staff name is required.');
+                  return;
+                }
+                if (digits.length != 10) {
+                  setLocal(() => dialogError = 'Enter a valid 10-digit mobile number.');
+                  return;
+                }
+                if (pin.length != 4 || int.tryParse(pin) == null) {
+                  setLocal(() => dialogError = 'PIN must be exactly 4 digits.');
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('Save'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
-        ],
       ),
     );
-    if (ok == true && nameCtrl.text.trim().isNotEmpty && phoneCtrl.text.trim().length >= 10) {
-      final pin = pinCtrl.text.trim().length == 4 ? pinCtrl.text.trim() : _generatePin();
+
+    if (ok != true) return;
+
+    final rawDigits = phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+    final digits = rawDigits.length > 10 ? rawDigits.substring(rawDigits.length - 10) : rawDigits;
+    final pin = pinCtrl.text.trim();
+    final staffId = existing?.id ?? 'staff_${DateTime.now().millisecondsSinceEpoch}';
+    final isActive = existing?.isActive ?? true;
+    final vendorId = ref.read(activeVendorIdProvider);
+    final isDemo = ref.read(demoModeProvider);
+
+    setState(() => _busy = true);
+    try {
+      final authUid = await ref.read(accountProvisionServiceProvider).provisionStaffOrCustomer(
+            role: UserRole.staff,
+            vendorId: vendorId,
+            refId: staffId,
+            phone: digits,
+            pin: pin,
+            previousPin: existing?.pin ?? '',
+            active: isActive,
+            isDemo: isDemo,
+          );
+
       await ref.read(waterRepositoryProvider).saveStaff(
             StaffModel(
-              id: 'staff_${DateTime.now().millisecondsSinceEpoch}',
+              id: staffId,
               name: nameCtrl.text.trim(),
-              phone: phoneCtrl.text.trim(),
+              phone: digits,
+              role: existing?.role ?? 'delivery',
               assignedVehicle: vehicleCtrl.text.trim(),
+              assignedGroupId: existing?.assignedGroupId ?? '',
               pin: pin,
-              loginEnabled: true,
-              isActive: true,
+              loginEnabled: isActive,
+              isActive: isActive,
+              authUid: authUid,
             ),
           );
       triggerRefresh(ref);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              existing == null
+                  ? 'Staff "${nameCtrl.text.trim()}" added! Login ready with $digits / PIN $pin.'
+                  : 'Staff "${nameCtrl.text.trim()}" updated.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not save staff: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _toggleActive(StaffModel s, bool active) async {
+    setState(() => _busy = true);
+    try {
+      final repo = ref.read(waterRepositoryProvider);
+      await repo.saveStaff(s.copyWith(isActive: active, loginEnabled: active));
+      if (s.authUid.isNotEmpty) {
+        await repo.setUserActive(s.authUid, active);
+      }
+      triggerRefresh(ref);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not update status: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _deleteStaff(StaffModel s) async {
+    setState(() => _busy = true);
+    try {
+      final repo = ref.read(waterRepositoryProvider);
+      await repo.deleteStaff(s.id);
+      if (s.authUid.isNotEmpty) {
+        await repo.deleteUserProfile(s.authUid);
+      }
+      triggerRefresh(ref);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not delete staff: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final staffList = ref.watch(staffProvider).valueOrNull ?? [];
     final deliveries = ref.watch(deliveriesProvider).valueOrNull ?? [];
 
     return Scaffold(
       appBar: AppBar(title: const Text('Delivery Staff')),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _addStaffDialog(context, ref),
-        icon: const Icon(Icons.person_add),
+        onPressed: _busy ? null : () => _staffDialog(),
+        icon: _busy
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.person_add),
         label: const Text('Add Staff'),
       ),
       body: ListView.builder(
@@ -118,17 +273,20 @@ class StaffScreen extends ConsumerWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(s.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                            Text('${s.phone} • ${s.assignedVehicle.isNotEmpty ? s.assignedVehicle : 'No vehicle'}', style: const TextStyle(fontSize: 12)),
-                            Text('PIN: ${s.pin.isNotEmpty ? s.pin : '—'} • $count trips', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+                            Text(
+                              '${s.phone} • ${s.assignedVehicle.isNotEmpty ? s.assignedVehicle : 'No vehicle'}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            Text(
+                              'PIN: ${s.pin.isNotEmpty ? s.pin : '—'} • $count trips',
+                              style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                            ),
                           ],
                         ),
                       ),
                       Switch(
                         value: s.isActive,
-                        onChanged: (v) async {
-                          await ref.read(waterRepositoryProvider).saveStaff(s.copyWith(isActive: v, loginEnabled: v));
-                          triggerRefresh(ref);
-                        },
+                        onChanged: _busy ? null : (v) => _toggleActive(s, v),
                       ),
                     ],
                   ),
@@ -137,16 +295,18 @@ class StaffScreen extends ConsumerWidget {
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       TextButton.icon(
-                        onPressed: () => _shareLoginOnWhatsApp(context, ref, s),
+                        onPressed: _busy ? null : () => _staffDialog(existing: s),
+                        icon: const Icon(Icons.edit_outlined, size: 16),
+                        label: const Text('Edit'),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => _shareLoginOnWhatsApp(s),
                         icon: const Icon(Icons.chat, size: 16),
                         label: const Text('Share Login'),
                       ),
                       IconButton(
                         icon: const Icon(Icons.delete_outline, size: 20),
-                        onPressed: () async {
-                          await ref.read(waterRepositoryProvider).deleteStaff(s.id);
-                          triggerRefresh(ref);
-                        },
+                        onPressed: _busy ? null : () => _deleteStaff(s),
                       ),
                     ],
                   ),

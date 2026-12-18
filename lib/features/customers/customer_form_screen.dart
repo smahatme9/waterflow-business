@@ -7,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/india_locations.dart';
 import '../../data/models/customer_model.dart';
+import '../../data/models/enums.dart';
 import '../../data/repositories/providers.dart';
 
 class CustomerFormScreen extends ConsumerStatefulWidget {
@@ -50,8 +51,7 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
     CustomerModel? existing;
     if (widget.customerId != null) {
       try {
-        final list = await ref.read(waterRepositoryProvider).getCustomers();
-        existing = list.where((c) => c.id == widget.customerId).firstOrNull;
+        existing = await ref.read(waterRepositoryProvider).getCustomerById(widget.customerId!);
       } catch (_) {}
     }
     if (!mounted) return;
@@ -104,16 +104,13 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
       );
       return;
     }
-    final vendor = ref.read(vendorProvider).valueOrNull;
-    final code = vendor?.plantCode.isNotEmpty == true ? vendor!.plantCode : ref.read(plantCodeProvider);
     final pin = _pinCtrl.text.trim();
     final msg = Uri.encodeComponent(
       'Hello ${_nameCtrl.text.trim()},\n'
       'Your WaterFlow Business customer login is ready!\n\n'
-      'Plant Code: ${code.isNotEmpty ? code : '-'}\n'
       'Mobile: ${_phoneCtrl.text.trim()}\n'
       '4-Digit PIN: $pin\n\n'
-      'Open WaterFlow Business > Staff / Customer tab > Enter details above to track jars & bills.',
+      'Open WaterFlow Business > Staff / Customer tab > Enter your Mobile Number and 4-Digit PIN to track jars & bills.',
     );
     await launchUrl(Uri.parse('https://wa.me/$phone?text=$msg'), mode: LaunchMode.externalApplication);
   }
@@ -132,11 +129,34 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
       });
 
       final pin = _pinCtrl.text.trim().length == 4 ? _pinCtrl.text.trim() : _generatePin();
+      final rawDigits = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+      final digits = rawDigits.length > 10 ? rawDigits.substring(rawDigits.length - 10) : rawDigits;
+      final effectiveActive = _isActive && _loginEnabled;
+
+      String authUid = _existing?.authUid ?? '';
+      if (digits.length == 10) {
+        final vendorId = ref.read(activeVendorIdProvider);
+        final isDemo = ref.read(demoModeProvider);
+        if (_loginEnabled || authUid.isEmpty) {
+          authUid = await ref.read(accountProvisionServiceProvider).provisionStaffOrCustomer(
+                role: UserRole.customer,
+                vendorId: vendorId,
+                refId: id,
+                phone: digits,
+                pin: pin,
+                previousPin: _existing?.pin ?? '',
+                active: effectiveActive,
+                isDemo: isDemo,
+              );
+        } else if (authUid.isNotEmpty) {
+          await ref.read(waterRepositoryProvider).setUserActive(authUid, false);
+        }
+      }
 
       final model = CustomerModel(
         id: id,
         name: _nameCtrl.text.trim(),
-        phone: _phoneCtrl.text.trim(),
+        phone: digits.length == 10 ? digits : _phoneCtrl.text.trim(),
         address: _addressCtrl.text.trim(),
         state: _state,
         city: _city,
@@ -150,14 +170,25 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
         lng: _existing?.lng ?? 77.7796,
         pin: pin,
         loginEnabled: _loginEnabled,
-        authUid: _existing?.authUid ?? '',
+        authUid: authUid,
       );
       await ref
           .read(waterRepositoryProvider)
           .saveCustomer(model)
           .timeout(const Duration(seconds: 12));
       triggerRefresh(ref);
-      if (mounted) context.pop();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              _existing == null
+                  ? 'Customer "${model.name}" added! Login PIN: $pin'
+                  : 'Customer "${model.name}" updated.',
+            ),
+          ),
+        );
+        context.pop();
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -190,156 +221,158 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-            TextFormField(
-              controller: _nameCtrl,
-              decoration: const InputDecoration(labelText: 'Customer Name *'),
-              validator: (v) => (v == null || v.trim().isEmpty) ? 'Name is required' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _phoneCtrl,
-              keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(labelText: 'Phone Number *'),
-              validator: (v) => (v == null || v.trim().length < 10) ? 'Enter a valid phone number' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _addressCtrl,
-              decoration: const InputDecoration(labelText: 'Address *'),
-              validator: (v) => (v == null || v.trim().isEmpty) ? 'Address is required' : null,
-            ),
-            const SizedBox(height: 12),
-            if (states.isNotEmpty) ...[
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                value: states.contains(_state) ? _state : states.first,
-                decoration: const InputDecoration(labelText: 'State'),
-                items: states
-                    .map((s) => DropdownMenuItem(
-                          value: s,
-                          child: Text(s, overflow: TextOverflow.ellipsis),
-                        ))
-                    .toList(),
-                onChanged: (v) {
-                  if (v == null) return;
-                  setState(() {
-                    _state = v;
-                    final nextCities = _locations[v] ?? [];
-                    _city = nextCities.isNotEmpty ? nextCities.first : '';
-                  });
-                },
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                value: cities.contains(_city) ? _city : cities.first,
-                decoration: const InputDecoration(labelText: 'City'),
-                items: cities
-                    .map((c) => DropdownMenuItem(
-                          value: c,
-                          child: Text(c, overflow: TextOverflow.ellipsis),
-                        ))
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => _city = v);
-                },
-              ),
-              const SizedBox(height: 12),
-            ],
-            if (groups.isNotEmpty) ...[
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                value: groups.any((g) => g.id == _groupId) ? _groupId : '',
-                decoration: const InputDecoration(labelText: 'Route / Area Group'),
-                items: [
-                  const DropdownMenuItem(value: '', child: Text('Unassigned', overflow: TextOverflow.ellipsis)),
-                  ...groups.map((g) => DropdownMenuItem(value: g.id, child: Text(g.name, overflow: TextOverflow.ellipsis))),
-                ],
-                onChanged: (v) => setState(() => _groupId = v ?? ''),
-              ),
-              const SizedBox(height: 12),
-            ],
-            const SizedBox(height: 6),
-            Text('Custom Rates per SKU (Optional)', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 4),
-            Text('Leave blank to use default plant price.', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
-            const SizedBox(height: 8),
-            if (products.isEmpty)
-              TextFormField(
-                controller: _ctrlForSku('jar_20l'),
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  labelText: '20L Normal Jar Rate (₹)',
-                  hintText: 'Default ₹30',
+                TextFormField(
+                  controller: _nameCtrl,
+                  decoration: const InputDecoration(labelText: 'Customer Name *'),
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Name is required' : null,
                 ),
-              )
-            else
-              ...products.map((p) => Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: TextFormField(
-                      controller: _ctrlForSku(p.id),
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        labelText: '${p.name} Custom Rate (₹)',
-                        hintText: 'Default ₹${p.unitPrice.toStringAsFixed(0)}',
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(labelText: 'Phone Number *'),
+                  validator: (v) => (v == null || v.replaceAll(RegExp(r'\D'), '').length < 10)
+                      ? 'Enter a valid phone number'
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _addressCtrl,
+                  decoration: const InputDecoration(labelText: 'Address *'),
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Address is required' : null,
+                ),
+                const SizedBox(height: 12),
+                if (states.isNotEmpty) ...[
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    value: states.contains(_state) ? _state : states.first,
+                    decoration: const InputDecoration(labelText: 'State'),
+                    items: states
+                        .map((s) => DropdownMenuItem(
+                              value: s,
+                              child: Text(s, overflow: TextOverflow.ellipsis),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v == null) return;
+                      setState(() {
+                        _state = v;
+                        final nextCities = _locations[v] ?? [];
+                        _city = nextCities.isNotEmpty ? nextCities.first : '';
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    value: cities.contains(_city) ? _city : cities.first,
+                    decoration: const InputDecoration(labelText: 'City'),
+                    items: cities
+                        .map((c) => DropdownMenuItem(
+                              value: c,
+                              child: Text(c, overflow: TextOverflow.ellipsis),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => _city = v);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (groups.isNotEmpty) ...[
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    value: groups.any((g) => g.id == _groupId) ? _groupId : '',
+                    decoration: const InputDecoration(labelText: 'Route / Area Group'),
+                    items: [
+                      const DropdownMenuItem(value: '', child: Text('Unassigned', overflow: TextOverflow.ellipsis)),
+                      ...groups.map((g) => DropdownMenuItem(value: g.id, child: Text(g.name, overflow: TextOverflow.ellipsis))),
+                    ],
+                    onChanged: (v) => setState(() => _groupId = v ?? ''),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                const SizedBox(height: 6),
+                Text('Custom Rates per SKU (Optional)', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                Text('Leave blank to use default plant price.', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                const SizedBox(height: 8),
+                if (products.isEmpty)
+                  TextFormField(
+                    controller: _ctrlForSku('jar_20l'),
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: '20L Normal Jar Rate (₹)',
+                      hintText: 'Default ₹30',
+                    ),
+                  )
+                else
+                  ...products.map((p) => Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: TextFormField(
+                          controller: _ctrlForSku(p.id),
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: InputDecoration(
+                            labelText: '${p.name} Custom Rate (₹)',
+                            hintText: 'Default ₹${p.unitPrice.toStringAsFixed(0)}',
+                          ),
+                        ),
+                      )),
+                const SizedBox(height: 10),
+                Text('App Login PIN', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _pinCtrl,
+                        keyboardType: TextInputType.number,
+                        maxLength: 4,
+                        decoration: const InputDecoration(
+                          labelText: '4-Digit Login PIN',
+                          counterText: '',
+                        ),
                       ),
                     ),
-                  )),
-            const SizedBox(height: 10),
-            Text('App Login PIN', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _pinCtrl,
-                    keyboardType: TextInputType.number,
-                    maxLength: 4,
-                    decoration: const InputDecoration(
-                      labelText: '4-Digit Login PIN',
-                      counterText: '',
+                    const SizedBox(width: 8),
+                    IconButton(
+                      tooltip: 'Regenerate PIN',
+                      onPressed: () => setState(() => _pinCtrl.text = _generatePin()),
+                      icon: const Icon(Icons.refresh),
                     ),
-                  ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                IconButton(
-                  tooltip: 'Regenerate PIN',
-                  onPressed: () => setState(() => _pinCtrl.text = _generatePin()),
-                  icon: const Icon(Icons.refresh),
+                const SizedBox(height: 6),
+                OutlinedButton.icon(
+                  onPressed: _shareLoginOnWhatsApp,
+                  icon: const Icon(Icons.chat),
+                  label: const Text('Share Login on WhatsApp'),
                 ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            OutlinedButton.icon(
-              onPressed: _shareLoginOnWhatsApp,
-              icon: const Icon(Icons.chat),
-              label: const Text('Share Login on WhatsApp'),
-            ),
-            const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Login Enabled'),
-              value: _loginEnabled,
-              onChanged: (v) => setState(() => _loginEnabled = v),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Active Customer'),
-              value: _isActive,
-              onChanged: (v) => setState(() => _isActive = v),
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: _saving ? null : _save,
-              icon: _saving
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Icon(Icons.save),
-              label: Text(_saving ? 'Saving...' : 'Save Customer'),
-            ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Login Enabled'),
+                  value: _loginEnabled,
+                  onChanged: (v) => setState(() => _loginEnabled = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Active Customer'),
+                  value: _isActive,
+                  onChanged: (v) => setState(() => _isActive = v),
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: _saving ? null : _save,
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.save),
+                  label: Text(_saving ? 'Saving...' : 'Save Customer'),
+                ),
               ],
             ),
           ),

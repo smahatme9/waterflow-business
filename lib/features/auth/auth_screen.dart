@@ -19,10 +19,9 @@ class AuthScreen extends ConsumerStatefulWidget {
 }
 
 class _AuthScreenState extends ConsumerState<AuthScreen> {
-  // Tab 1: Staff / Customer (default)
+  // Tab 1: Staff / Customer (default — 10-digit Mobile + 4-Digit PIN only)
   final _scPhoneCtrl = TextEditingController();
   final _scPinCtrl = TextEditingController();
-  final _scPlantCodeCtrl = TextEditingController();
   bool _obscurePin = true;
 
   // Tab 2: Plant Owner (Vendor)
@@ -41,7 +40,6 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   void dispose() {
     _scPhoneCtrl.dispose();
     _scPinCtrl.dispose();
-    _scPlantCodeCtrl.dispose();
     _plantNameCtrl.dispose();
     _ownerNameCtrl.dispose();
     _vendorPhoneCtrl.dispose();
@@ -79,9 +77,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   }
 
   Future<void> _submitStaffCustomer() async {
-    final digits = _scPhoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+    final rawDigits = _scPhoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+    final digits = rawDigits.length > 10 ? rawDigits.substring(rawDigits.length - 10) : rawDigits;
     final pin = _scPinCtrl.text.trim();
-    final plantCode = _scPlantCodeCtrl.text.trim().toUpperCase();
 
     if (digits.length != 10) {
       setState(() => _error = 'Enter a valid 10-digit mobile number.');
@@ -98,7 +96,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     });
 
     try {
-      final email = AppConstants.staffCustomerEmail(phone: digits, plantCode: plantCode);
+      final email = AppConstants.staffCustomerEmail(phone: digits);
       final password = AppConstants.pinToFirebasePassword(pin);
       final cred = await FirebaseAuth.instance
           .signInWithEmailAndPassword(email: email, password: password)
@@ -155,7 +153,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   Future<void> _submitVendor() async {
     final email = _emailCtrl.text.trim();
     final pass = _passCtrl.text;
-    final phoneDigits = _vendorPhoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+    final rawPhone = _vendorPhoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+    final phoneDigits = rawPhone.length > 10 ? rawPhone.substring(rawPhone.length - 10) : rawPhone;
     final plantName = _plantNameCtrl.text.trim();
     final ownerName = _ownerNameCtrl.text.trim();
 
@@ -281,6 +280,11 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
 
       // 3. Existing vendor sign-in: check `users/{uid}` and `vendors/{vendorId}`
       final profile = await repo.getUserProfile(user.uid);
+      if (profile != null && !profile.active) {
+        await auth.signOut();
+        setState(() => _error = 'Your account has been deactivated. Contact support.');
+        return;
+      }
       final targetVendorId = profile?.vendorId.isNotEmpty == true ? profile!.vendorId : user.uid;
       final role = profile?.role ?? UserRole.vendor;
       ref.read(activeVendorIdProvider.notifier).state = targetVendorId;
@@ -300,7 +304,13 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         context.go(subValid ? '/dashboard' : '/subscription-locked');
       }
     } on FirebaseAuthException catch (e) {
-      setState(() => _error = e.message ?? 'Authentication failed (${e.code}).');
+      String msg = e.message ?? 'Authentication failed (${e.code}).';
+      if (e.code == 'email-already-in-use') {
+        msg = 'This email is already registered. Please tap "Sign In" instead.';
+      } else if (e.code == 'network-request-failed') {
+        msg = 'No internet connection. Please try again.';
+      }
+      setState(() => _error = msg);
     } catch (e) {
       setState(() => _error = 'Unable to sign in: $e');
     } finally {
@@ -340,13 +350,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     Tab(text: 'Plant Owner (Vendor)'),
                   ],
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
                 SizedBox(
-                  height: _isVendorRegister ? 520 : 340,
+                  height: _isVendorRegister ? 530 : 310,
                   child: TabBarView(
                     children: [
-                      // Tab 1: Staff / Customer (Mobile + 4-Digit PIN + optional Plant Code)
+                      // Tab 1: Staff / Customer (Mobile + 4-Digit PIN only)
                       SingleChildScrollView(
+                        padding: const EdgeInsets.only(top: 8),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -377,16 +388,6 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                 ),
                               ),
                             ),
-                            const SizedBox(height: 12),
-                            TextField(
-                              controller: _scPlantCodeCtrl,
-                              textCapitalization: TextCapitalization.characters,
-                              decoration: const InputDecoration(
-                                labelText: 'Plant Code (Optional)',
-                                prefixIcon: Icon(Icons.business_outlined),
-                                hintText: 'e.g. WF101',
-                              ),
-                            ),
                             const SizedBox(height: 18),
                             FilledButton(
                               onPressed: _loading ? null : _submitStaffCustomer,
@@ -400,7 +401,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                             ),
                             const SizedBox(height: 10),
                             Text(
-                              'Ask your water plant owner for your 4-digit PIN and Plant Code.',
+                              'Ask your water plant owner for your 4-digit PIN.',
                               textAlign: TextAlign.center,
                               style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                             ),
@@ -409,6 +410,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       ),
                       // Tab 2: Plant Owner (Vendor)
                       SingleChildScrollView(
+                        padding: const EdgeInsets.only(top: 8),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [

@@ -38,9 +38,21 @@ class CustomerDetailScreen extends ConsumerWidget {
           IconButton(
             icon: const Icon(Icons.delete_outline),
             onPressed: () async {
-              await ref.read(waterRepositoryProvider).deleteCustomer(customer.id);
-              triggerRefresh(ref);
-              if (context.mounted) context.pop();
+              try {
+                final repo = ref.read(waterRepositoryProvider);
+                await repo.deleteCustomer(customer.id);
+                if (customer.authUid.isNotEmpty) {
+                  await repo.deleteUserProfile(customer.authUid);
+                }
+                triggerRefresh(ref);
+                if (context.mounted) context.pop();
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not delete customer: $e')),
+                  );
+                }
+              }
             },
           ),
         ],
@@ -73,6 +85,8 @@ class CustomerDetailScreen extends ConsumerWidget {
                       children: [
                         Text(customer.phone, style: const TextStyle(fontWeight: FontWeight.w600)),
                         Text('${customer.address}, ${customer.city}'),
+                        if (customer.pin.isNotEmpty)
+                          Text('Login PIN: ${customer.pin}', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
                         const SizedBox(height: 8),
                         Text(
                           'Due: ${AppFormatters.currency(customer.dueAmount)}',

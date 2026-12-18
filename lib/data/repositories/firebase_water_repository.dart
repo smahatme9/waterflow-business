@@ -19,8 +19,6 @@ import '../models/vendor_model.dart';
 import 'water_repository.dart';
 
 /// Firebase Realtime Database implementation matching `firebase/database.rules.json`.
-/// Supports explicit database URL via `--dart-define=RTDB_URL=...` when `google-services.json`
-/// was downloaded before creating a non-US (e.g. Singapore) Realtime Database.
 class FirebaseWaterRepository implements WaterRepository {
   FirebaseWaterRepository({
     required this.vendorId,
@@ -70,6 +68,18 @@ class FirebaseWaterRepository implements WaterRepository {
       _db.ref('users/${profile.uid}').set(profile.toJson()).timeout(_timeout);
 
   @override
+  Future<void> setUserActive(String uid, bool active) async {
+    if (uid.trim().isEmpty) return;
+    await _db.ref('users/$uid').update({'active': active}).timeout(_timeout);
+  }
+
+  @override
+  Future<void> deleteUserProfile(String uid) async {
+    if (uid.trim().isEmpty) return;
+    await _db.ref('users/$uid').remove().timeout(_timeout);
+  }
+
+  @override
   Future<bool> isPhoneUsedForTrial(String normalizedPhone) async {
     try {
       final snap = await _get(_db.ref('usedPhones/$normalizedPhone'));
@@ -82,6 +92,12 @@ class FirebaseWaterRepository implements WaterRepository {
   @override
   Future<void> claimTrialPhone(String normalizedPhone) =>
       _db.ref('usedPhones/$normalizedPhone').set(true).timeout(_timeout);
+
+  @override
+  Future<void> releaseTrialPhone(String normalizedPhone) async {
+    if (normalizedPhone.trim().isEmpty) return;
+    await _db.ref('usedPhones/$normalizedPhone').remove().timeout(_timeout);
+  }
 
   @override
   Future<AppConfigModel> getAppConfig() async {
@@ -118,8 +134,16 @@ class FirebaseWaterRepository implements WaterRepository {
       _db.ref('vendors/${vendor.id}').set(vendor.toJson()).timeout(_timeout);
 
   @override
-  Future<void> deleteVendor(String targetVendorId) async {
+  Future<void> deleteVendor(String targetVendorId, {String? normalizedPhone}) async {
     await _db.ref('vendors/$targetVendorId').remove().timeout(_timeout);
+    try {
+      await _db.ref('users/$targetVendorId').remove().timeout(_timeout);
+    } catch (_) {}
+    if (normalizedPhone != null && normalizedPhone.isNotEmpty) {
+      try {
+        await _db.ref('usedPhones/$normalizedPhone').remove().timeout(_timeout);
+      } catch (_) {}
+    }
   }
 
   @override
@@ -131,9 +155,7 @@ class FirebaseWaterRepository implements WaterRepository {
       for (final v in vendors) {
         if (v.plantCode.trim().toLowerCase() == code) return v;
       }
-    } catch (_) {
-      // Non-admin accounts may not list all vendors.
-    }
+    } catch (_) {}
     return null;
   }
 
@@ -229,6 +251,14 @@ class FirebaseWaterRepository implements WaterRepository {
   }
 
   @override
+  Future<CustomerModel?> getCustomerById(String customerId) async {
+    if (customerId.trim().isEmpty) return null;
+    final snap = await _get(_node('customers').child(customerId));
+    if (!snap.exists || snap.value is! Map) return null;
+    return CustomerModel.fromJson(customerId, snap.value as Map<dynamic, dynamic>);
+  }
+
+  @override
   Future<void> saveCustomer(CustomerModel customer) =>
       _node('customers').child(customer.id).set(customer.toJson()).timeout(_timeout);
 
@@ -303,11 +333,21 @@ class FirebaseWaterRepository implements WaterRepository {
   }
 
   @override
-  Future<List<OrderModel>> getOrders() async {
-    final snap = await _get(_node('orders'));
+  Future<List<OrderModel>> getOrders({String? customerId}) async {
+    final DataSnapshot snap;
+    if (customerId != null && customerId.isNotEmpty) {
+      snap = await _node('orders')
+          .orderByChild('customerId')
+          .equalTo(customerId)
+          .get()
+          .timeout(_timeout);
+    } else {
+      snap = await _get(_node('orders'));
+    }
     if (!snap.exists || snap.value is! Map) return [];
     final map = snap.value as Map<dynamic, dynamic>;
     final list = map.entries
+        .where((e) => e.value is Map)
         .map((e) => OrderModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>))
         .toList();
     list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -326,11 +366,21 @@ class FirebaseWaterRepository implements WaterRepository {
   }
 
   @override
-  Future<List<BillModel>> getBills() async {
-    final snap = await _get(_node('bills'));
+  Future<List<BillModel>> getBills({String? customerId}) async {
+    final DataSnapshot snap;
+    if (customerId != null && customerId.isNotEmpty) {
+      snap = await _node('bills')
+          .orderByChild('customerId')
+          .equalTo(customerId)
+          .get()
+          .timeout(_timeout);
+    } else {
+      snap = await _get(_node('bills'));
+    }
     if (!snap.exists || snap.value is! Map) return [];
     final map = snap.value as Map<dynamic, dynamic>;
     final list = map.entries
+        .where((e) => e.value is Map)
         .map((e) => BillModel.fromJson(e.key.toString(), e.value as Map<dynamic, dynamic>))
         .toList();
     list.sort((a, b) => b.createdAt.compareTo(a.createdAt));

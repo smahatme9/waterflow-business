@@ -6,6 +6,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/balance_calculator.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../data/models/bill_model.dart';
 import '../../data/models/enums.dart';
 import '../../data/repositories/providers.dart';
 
@@ -24,9 +25,15 @@ class BillingScreen extends ConsumerWidget {
         builder: (ctx, setState) => AlertDialog(
           title: const Text('Generate Monthly PDF Bill'),
           content: DropdownButtonFormField(
+            isExpanded: true,
             value: selected,
             decoration: const InputDecoration(labelText: 'Customer'),
-            items: customers.map((c) => DropdownMenuItem(value: c, child: Text(c.name))).toList(),
+            items: customers
+                .map((c) => DropdownMenuItem(
+                      value: c,
+                      child: Text(c.name, overflow: TextOverflow.ellipsis),
+                    ))
+                .toList(),
             onChanged: (v) {
               if (v != null) setState(() => selected = v);
             },
@@ -40,52 +47,92 @@ class BillingScreen extends ConsumerWidget {
     );
 
     if (ok != true) return;
-    final now = DateTime.now();
-    final start = AppFormatters.dateKey(DateTime(now.year, now.month, 1));
-    final end = AppFormatters.dateKey(now);
-    final bill = BalanceCalculator.computeBill(
-      id: 'bill_${now.millisecondsSinceEpoch}',
-      customer: selected,
-      deliveries: allDeliveries,
-      periodStart: start,
-      periodEnd: end,
-      createdAt: now.millisecondsSinceEpoch,
-    );
-    await ref.read(waterRepositoryProvider).saveBill(bill);
-    triggerRefresh(ref);
+    try {
+      final now = DateTime.now();
+      final start = AppFormatters.dateKey(DateTime(now.year, now.month, 1));
+      final end = AppFormatters.dateKey(now);
+      final bill = BalanceCalculator.computeBill(
+        id: 'bill_${now.millisecondsSinceEpoch}',
+        customer: selected,
+        deliveries: allDeliveries,
+        periodStart: start,
+        periodEnd: end,
+        createdAt: now.millisecondsSinceEpoch,
+      );
+      await ref.read(waterRepositoryProvider).saveBill(bill);
+      triggerRefresh(ref);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not generate bill: $e')),
+        );
+      }
+    }
   }
 
-  Future<void> _shareOnWhatsApp(BuildContext context, WidgetRef ref, String billId) async {
-    final vendor = await ref.read(waterRepositoryProvider).getVendor();
-    final bills = await ref.read(waterRepositoryProvider).getBills();
-    final bill = bills.where((b) => b.id == billId).firstOrNull;
-    if (bill == null) return;
-    final customers = await ref.read(waterRepositoryProvider).getCustomers();
-    final customer = customers.where((c) => c.id == bill.customerId).firstOrNull;
-    if (customer == null) return;
-    final deliveries = await ref.read(waterRepositoryProvider).getDeliveries(customerId: customer.id);
-
-    final file = await ref.read(pdfBillServiceProvider).saveTempPdf(
-          vendor: vendor,
-          customer: customer,
-          bill: bill,
-          deliveries: deliveries,
+  Future<void> _previewPdf(BuildContext context, WidgetRef ref, BillModel bill) async {
+    try {
+      final repo = ref.read(waterRepositoryProvider);
+      final vendor = await repo.getVendor();
+      final cust = await repo.getCustomerById(bill.customerId);
+      if (cust == null) return;
+      final dels = await repo.getDeliveries(customerId: cust.id);
+      await Printing.layoutPdf(
+        onLayout: (_) => ref.read(pdfBillServiceProvider).buildBillBytes(
+              vendor: vendor,
+              customer: cust,
+              bill: bill,
+              deliveries: dels,
+            ),
+      );
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not preview PDF: $e')),
         );
-    final channel = ref.read(billShareChannelProvider);
-    final apps = await channel.getInstalledWhatsAppApps();
-    if (apps.isNotEmpty) {
-      await channel.sendPdf(filePath: file.path, packageName: apps.first, phone: customer.phone);
-    } else {
-      await Share.shareXFiles([XFile(file.path)], text: 'Water bill for ${customer.name}');
+      }
+    }
+  }
+
+  Future<void> _shareOnWhatsApp(BuildContext context, WidgetRef ref, BillModel bill) async {
+    try {
+      final repo = ref.read(waterRepositoryProvider);
+      final vendor = await repo.getVendor();
+      final customer = await repo.getCustomerById(bill.customerId);
+      if (customer == null) return;
+      final deliveries = await repo.getDeliveries(customerId: customer.id);
+
+      final file = await ref.read(pdfBillServiceProvider).saveTempPdf(
+            vendor: vendor,
+            customer: customer,
+            bill: bill,
+            deliveries: deliveries,
+          );
+      final channel = ref.read(billShareChannelProvider);
+      final apps = await channel.getInstalledWhatsAppApps();
+      if (apps.isNotEmpty) {
+        await channel.sendPdf(filePath: file.path, packageName: apps.first, phone: customer.phone);
+      } else {
+        await Share.shareXFiles([XFile(file.path)], text: 'Water bill for ${customer.name}');
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not share bill: $e')),
+        );
+      }
     }
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final role = ref.watch(userRoleProvider);
+    final refId = ref.watch(currentRefIdProvider);
     final billsAsync = ref.watch(billsProvider);
     final customers = ref.watch(customersProvider).valueOrNull ?? [];
-    final currentCustomerId = (role == UserRole.customer && customers.isNotEmpty) ? customers.first.id : null;
+    final currentCustomerId = role == UserRole.customer
+        ? (refId.isNotEmpty ? refId : (customers.isNotEmpty ? customers.first.id : null))
+        : null;
 
     return Scaffold(
       appBar: AppBar(title: Text(role == UserRole.customer ? 'My PDF Bills' : 'PDF Bills & Invoices')),
@@ -149,10 +196,18 @@ class BillingScreen extends ConsumerWidget {
                           if (role == UserRole.vendor && b.status != BillStatus.paid)
                             FilledButton.tonalIcon(
                               onPressed: () async {
-                                await ref.read(waterRepositoryProvider).saveBill(
-                                      b.copyWith(paidAmount: b.totalAmount, status: BillStatus.paid),
+                                try {
+                                  await ref.read(waterRepositoryProvider).saveBill(
+                                        b.copyWith(paidAmount: b.totalAmount, status: BillStatus.paid),
+                                      );
+                                  triggerRefresh(ref);
+                                } catch (e) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Update failed: $e')),
                                     );
-                                triggerRefresh(ref);
+                                  }
+                                }
                               },
                               icon: const Icon(Icons.check_circle_outline, size: 16),
                               label: const Text('Mark Paid'),
@@ -160,34 +215,28 @@ class BillingScreen extends ConsumerWidget {
                           IconButton(
                             tooltip: 'Print / Preview PDF',
                             icon: const Icon(Icons.print_outlined),
-                            onPressed: () async {
-                              final vendor = await ref.read(waterRepositoryProvider).getVendor();
-                              final custList = await ref.read(waterRepositoryProvider).getCustomers();
-                              final cust = custList.where((c) => c.id == b.customerId).firstOrNull;
-                              if (cust == null) return;
-                              final dels = await ref.read(waterRepositoryProvider).getDeliveries(customerId: cust.id);
-                              await Printing.layoutPdf(
-                                onLayout: (_) => ref.read(pdfBillServiceProvider).buildBillBytes(
-                                      vendor: vendor,
-                                      customer: cust,
-                                      bill: b,
-                                      deliveries: dels,
-                                    ),
-                              );
-                            },
+                            onPressed: () => _previewPdf(context, ref, b),
                           ),
                           IconButton(
                             tooltip: 'Share on WhatsApp',
                             icon: const Icon(Icons.share, color: AppTheme.successGreen),
-                            onPressed: () => _shareOnWhatsApp(context, ref, b.id),
+                            onPressed: () => _shareOnWhatsApp(context, ref, b),
                           ),
                           if (role == UserRole.vendor)
                             IconButton(
                               tooltip: 'Delete Bill',
                               icon: const Icon(Icons.delete_outline, color: AppTheme.dangerRed),
                               onPressed: () async {
-                                await ref.read(waterRepositoryProvider).deleteBill(b.id);
-                                triggerRefresh(ref);
+                                try {
+                                  await ref.read(waterRepositoryProvider).deleteBill(b.id);
+                                  triggerRefresh(ref);
+                                } catch (e) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Delete failed: $e')),
+                                    );
+                                  }
+                                }
                               },
                             ),
                         ],

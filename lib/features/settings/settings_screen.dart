@@ -1,9 +1,7 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../../core/constants/app_constants.dart';
+import '../../core/services/account_provision_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/enums.dart';
@@ -15,6 +13,7 @@ class SettingsScreen extends ConsumerWidget {
 
   Future<void> _editPlantProfile(BuildContext context, WidgetRef ref, VendorModel? existing) async {
     final nameCtrl = TextEditingController(text: existing?.businessName ?? '');
+    final ownerCtrl = TextEditingController(text: existing?.ownerName ?? '');
     final phoneCtrl = TextEditingController(text: existing?.phone ?? '');
     final upiCtrl = TextEditingController(text: existing?.upiId ?? '');
     final addressCtrl = TextEditingController(text: existing?.address ?? '');
@@ -30,6 +29,8 @@ class SettingsScreen extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Business / Plant Name *')),
+              const SizedBox(height: 8),
+              TextField(controller: ownerCtrl, decoration: const InputDecoration(labelText: 'Owner Name')),
               const SizedBox(height: 8),
               TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone Number')),
               const SizedBox(height: 8),
@@ -53,11 +54,12 @@ class SettingsScreen extends ConsumerWidget {
     if (ok != true || nameCtrl.text.trim().isEmpty) return;
     try {
       final vendorId = ref.read(activeVendorIdProvider);
+      final ownerName = ownerCtrl.text.trim().isNotEmpty ? ownerCtrl.text.trim() : (existing?.ownerName ?? 'Owner');
       final updated = (existing ??
               VendorModel(
                 id: vendorId,
                 businessName: nameCtrl.text.trim(),
-                ownerName: 'Owner',
+                ownerName: ownerName,
                 phone: phoneCtrl.text.trim(),
                 upiId: upiCtrl.text.trim(),
                 address: addressCtrl.text.trim(),
@@ -67,6 +69,7 @@ class SettingsScreen extends ConsumerWidget {
               ))
           .copyWith(
         businessName: nameCtrl.text.trim(),
+        ownerName: ownerName,
         phone: phoneCtrl.text.trim(),
         upiId: upiCtrl.text.trim(),
         address: addressCtrl.text.trim(),
@@ -90,17 +93,7 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   Future<void> _signOut(BuildContext context, WidgetRef ref) async {
-    try {
-      await FirebaseAuth.instance.signOut();
-    } catch (_) {}
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(AppConstants.prefLastRole);
-    await prefs.remove(AppConstants.prefVendorId);
-    await prefs.remove(AppConstants.prefRefId);
-    await prefs.remove(AppConstants.prefPlantCode);
-    await prefs.remove(AppConstants.prefSubActive);
-    await prefs.remove(AppConstants.prefSubExpiresAt);
-    ref.read(isAuthenticatedProvider.notifier).state = false;
+    await AccountProvisionService.signOutAndClearSession(ref);
     if (context.mounted) context.go('/auth');
   }
 

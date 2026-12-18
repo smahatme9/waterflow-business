@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/theme/app_theme.dart';
 import '../../data/models/group_model.dart';
 import '../../data/repositories/providers.dart';
 
@@ -33,15 +34,23 @@ class GroupsScreen extends ConsumerWidget {
       ),
     );
     if (saved == true && nameCtrl.text.trim().isNotEmpty) {
-      await ref.read(waterRepositoryProvider).saveGroup(
-            GroupModel(
-              id: 'grp_${DateTime.now().millisecondsSinceEpoch}',
-              name: nameCtrl.text.trim(),
-              area: areaCtrl.text.trim(),
-              defaultRate: double.tryParse(rateCtrl.text.trim()) ?? 30,
-            ),
+      try {
+        await ref.read(waterRepositoryProvider).saveGroup(
+              GroupModel(
+                id: 'grp_${DateTime.now().millisecondsSinceEpoch}',
+                name: nameCtrl.text.trim(),
+                area: areaCtrl.text.trim(),
+                defaultRate: double.tryParse(rateCtrl.text.trim()) ?? 30,
+              ),
+            );
+        triggerRefresh(ref);
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not save group: $e')),
           );
-      triggerRefresh(ref);
+        }
+      }
     }
   }
 
@@ -72,8 +81,16 @@ class GroupsScreen extends ConsumerWidget {
                 trailing: IconButton(
                   icon: const Icon(Icons.delete_outline),
                   onPressed: () async {
-                    await ref.read(waterRepositoryProvider).deleteGroup(g.id);
-                    triggerRefresh(ref);
+                    try {
+                      await ref.read(waterRepositoryProvider).deleteGroup(g.id);
+                      triggerRefresh(ref);
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Delete failed: $e')),
+                        );
+                      }
+                    }
                   },
                 ),
               ),

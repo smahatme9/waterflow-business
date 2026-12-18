@@ -1,9 +1,8 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/app_constants.dart';
+import '../../core/services/account_provision_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/app_config_model.dart';
@@ -23,17 +22,7 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
   bool _busy = false;
 
   Future<void> _signOut() async {
-    try {
-      await FirebaseAuth.instance.signOut();
-    } catch (_) {}
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(AppConstants.prefLastRole);
-    await prefs.remove(AppConstants.prefVendorId);
-    await prefs.remove(AppConstants.prefRefId);
-    await prefs.remove(AppConstants.prefPlantCode);
-    await prefs.remove(AppConstants.prefSubActive);
-    await prefs.remove(AppConstants.prefSubExpiresAt);
-    ref.read(isAuthenticatedProvider.notifier).state = false;
+    await AccountProvisionService.signOutAndClearSession(ref);
     if (mounted) context.go('/auth');
   }
 
@@ -97,7 +86,9 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Remove Vendor?'),
-        content: Text('Delete "${v.businessName}" (${v.plantCode.isNotEmpty ? v.plantCode : v.id}) from the vendor list? This cannot be undone.'),
+        content: Text(
+          'Delete "${v.businessName}" (${v.plantCode.isNotEmpty ? v.plantCode : v.id}) from the vendor list? This also removes their user profile and releases their trial phone record.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(
@@ -111,7 +102,11 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
     if (confirm != true) return;
     setState(() => _busy = true);
     try {
-      await ref.read(waterRepositoryProvider).deleteVendor(v.id);
+      final normPhone = AppFormatters.normalizePhone(v.phone);
+      await ref.read(waterRepositoryProvider).deleteVendor(
+            v.id,
+            normalizedPhone: normPhone.length >= 10 ? normPhone : null,
+          );
       triggerRefresh(ref);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -134,8 +129,11 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
     final ownerCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
     final codeCtrl = TextEditingController(text: 'WF${DateTime.now().millisecondsSinceEpoch % 900 + 100}');
     String selectedPlan = AppConstants.planTrial;
+    bool obscurePass = true;
+    String? dialogError;
 
     final ok = await showDialog<bool>(
       context: context,
@@ -146,15 +144,52 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Plant / Business Name *')),
+                TextField(
+                  controller: nameCtrl,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(labelText: 'Plant / Business Name *'),
+                ),
                 const SizedBox(height: 8),
-                TextField(controller: ownerCtrl, decoration: const InputDecoration(labelText: 'Owner Name')),
+                TextField(
+                  controller: ownerCtrl,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(labelText: 'Owner Name'),
+                ),
                 const SizedBox(height: 8),
-                TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Mobile Number *')),
+                TextField(
+                  controller: phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  maxLength: 10,
+                  decoration: const InputDecoration(
+                    labelText: '10-digit Mobile Number *',
+                    prefixText: '+91 ',
+                    counterText: '',
+                  ),
+                ),
                 const SizedBox(height: 8),
-                TextField(controller: emailCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email Address')),
+                TextField(
+                  controller: emailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(labelText: 'Login Email Address *'),
+                ),
                 const SizedBox(height: 8),
-                TextField(controller: codeCtrl, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Plant Code')),
+                TextField(
+                  controller: passCtrl,
+                  obscureText: obscurePass,
+                  decoration: InputDecoration(
+                    labelText: 'Login Password (min 6 chars) *',
+                    suffixIcon: IconButton(
+                      icon: Icon(obscurePass ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                      onPressed: () => setLocal(() => obscurePass = !obscurePass),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: codeCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(labelText: 'Plant Code'),
+                ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   isExpanded: true,
@@ -169,47 +204,116 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
                     if (v != null) setLocal(() => selectedPlan = v);
                   },
                 ),
+                if (dialogError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(dialogError!, style: const TextStyle(color: AppTheme.dangerRed, fontSize: 12)),
+                ],
               ],
             ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+            FilledButton(
+              onPressed: () {
+                final digits = phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+                final email = emailCtrl.text.trim();
+                final pass = passCtrl.text;
+                if (nameCtrl.text.trim().isEmpty) {
+                  setLocal(() => dialogError = 'Plant name is required.');
+                  return;
+                }
+                if (digits.length != 10) {
+                  setLocal(() => dialogError = 'Enter a valid 10-digit mobile number.');
+                  return;
+                }
+                if (email.isEmpty || !email.contains('@')) {
+                  setLocal(() => dialogError = 'Enter a valid email address.');
+                  return;
+                }
+                if (pass.length < 6) {
+                  setLocal(() => dialogError = 'Password must be at least 6 characters.');
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('Create Vendor'),
+            ),
           ],
         ),
       ),
     );
 
-    if (ok != true || nameCtrl.text.trim().isEmpty || phoneCtrl.text.trim().isEmpty) return;
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final days = selectedPlan == AppConstants.plan12M
-        ? AppConstants.plan12MDays
-        : (selectedPlan == AppConstants.plan4M ? AppConstants.plan4MDays : AppConstants.trialDays);
-    final newId = 'vendor_$now';
-    final vendor = VendorModel(
-      id: newId,
-      businessName: nameCtrl.text.trim(),
-      ownerName: ownerCtrl.text.trim().isEmpty ? nameCtrl.text.trim() : ownerCtrl.text.trim(),
-      phone: phoneCtrl.text.trim().startsWith('+91') ? phoneCtrl.text.trim() : '+91${phoneCtrl.text.trim()}',
-      email: emailCtrl.text.trim(),
-      plantCode: codeCtrl.text.trim().toUpperCase(),
-      upiId: '',
-      address: '',
-      state: 'Maharashtra',
-      city: 'Amravati',
-      plan: selectedPlan,
-      isActive: true,
-      subscriptionStatus: 'active',
-      startedAt: now,
-      expiresAt: now + Duration(days: days).inMilliseconds,
-      createdAt: now,
-    );
-    try {
-      await ref.read(waterRepositoryProvider).saveVendorById(vendor);
-      triggerRefresh(ref);
+    if (ok != true) return;
+
+    final rawDigits = phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+    final digits = rawDigits.length > 10 ? rawDigits.substring(rawDigits.length - 10) : rawDigits;
+    final formattedPhone = '+91$digits';
+    final normalizedPhone = AppFormatters.normalizePhone(digits);
+    final email = emailCtrl.text.trim();
+    final password = passCtrl.text;
+
+    // Duplicate check against existing vendors before creating Firebase Auth account
+    final existingVendors = ref.read(allVendorsProvider).valueOrNull ?? [];
+    final duplicateEmail = existingVendors.any((v) => v.email.trim().toLowerCase() == email.toLowerCase());
+    final duplicatePhone = existingVendors.any((v) => AppFormatters.normalizePhone(v.phone) == normalizedPhone);
+    if (duplicateEmail || duplicatePhone) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Added ${vendor.businessName} (${vendor.plantCode}).')),
+          SnackBar(
+            backgroundColor: AppTheme.dangerRed,
+            content: Text(
+              duplicateEmail
+                  ? 'A vendor with email "$email" already exists.'
+                  : 'A vendor with mobile "$formattedPhone" already exists.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
+    setState(() => _busy = true);
+    try {
+      final isDemo = ref.read(demoModeProvider);
+      final realUid = await ref.read(accountProvisionServiceProvider).provisionVendorAccount(
+            email: email,
+            password: password,
+            phone: formattedPhone,
+            isDemo: isDemo,
+          );
+
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final days = selectedPlan == AppConstants.plan12M
+          ? AppConstants.plan12MDays
+          : (selectedPlan == AppConstants.plan4M ? AppConstants.plan4MDays : AppConstants.trialDays);
+
+      final vendor = VendorModel(
+        id: realUid,
+        businessName: nameCtrl.text.trim(),
+        ownerName: ownerCtrl.text.trim().isEmpty ? nameCtrl.text.trim() : ownerCtrl.text.trim(),
+        phone: formattedPhone,
+        email: email,
+        plantCode: codeCtrl.text.trim().toUpperCase(),
+        upiId: '',
+        address: '',
+        state: 'Maharashtra',
+        city: 'Amravati',
+        plan: selectedPlan,
+        isActive: true,
+        subscriptionStatus: 'active',
+        startedAt: now,
+        expiresAt: now + Duration(days: days).inMilliseconds,
+        createdAt: now,
+      );
+
+      final repo = ref.read(waterRepositoryProvider);
+      await repo.saveVendorById(vendor);
+      await repo.claimTrialPhone(normalizedPhone);
+      triggerRefresh(ref);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Vendor "${vendor.businessName}" created! Login ready with $email.')),
         );
       }
     } catch (e) {
@@ -218,6 +322,8 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
           SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Failed to add vendor: $e')),
         );
       }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -300,6 +406,7 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
           v.businessName.toLowerCase().contains(_search) ||
           v.ownerName.toLowerCase().contains(_search) ||
           v.phone.toLowerCase().contains(_search) ||
+          v.email.toLowerCase().contains(_search) ||
           v.plantCode.toLowerCase().contains(_search);
       if (!matchesQuery) return false;
       switch (_filter) {
@@ -334,7 +441,13 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _busy ? null : _showAddVendorDialog,
-        icon: const Icon(Icons.add_business),
+        icon: _busy
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.add_business),
         label: const Text('Add Vendor'),
       ),
       body: RefreshIndicator(
@@ -389,7 +502,7 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
             TextField(
               decoration: const InputDecoration(
                 prefixIcon: Icon(Icons.search),
-                hintText: 'Search plant, owner, phone, code...',
+                hintText: 'Search plant, owner, phone, email, code...',
                 isDense: true,
               ),
               onChanged: (v) => setState(() => _search = v.trim().toLowerCase()),

@@ -13,6 +13,7 @@ import 'package:waterflow_business/features/dashboard/dashboard_screen.dart';
 import 'package:waterflow_business/features/deliveries/quick_delivery_sheet.dart';
 import 'package:waterflow_business/features/onboarding/onboarding_screen.dart';
 import 'package:waterflow_business/features/orders/orders_screen.dart';
+import 'package:waterflow_business/features/staff/staff_screen.dart';
 import 'package:waterflow_business/features/subscription/subscription_locked_screen.dart';
 
 void _setPhoneViewport(WidgetTester tester) {
@@ -33,7 +34,7 @@ void main() {
     expect(find.text('Next'), findsOneWidget);
   });
 
-  testWidgets('Auth screen displays clean 2-tab SaaS login and hides demo mode', (tester) async {
+  testWidgets('Auth screen displays clean 2-tab SaaS login with Mobile + PIN only', (tester) async {
     _setPhoneViewport(tester);
     await tester.pumpWidget(
       const ProviderScope(child: MaterialApp(home: AuthScreen())),
@@ -43,7 +44,7 @@ void main() {
     expect(find.text('Plant Owner (Vendor)'), findsOneWidget);
     expect(find.text('10-digit Mobile Number'), findsOneWidget);
     expect(find.text('4-Digit PIN'), findsOneWidget);
-    expect(find.text('Plant Code (Optional)'), findsOneWidget);
+    expect(find.text('Plant Code (Optional)'), findsNothing);
   });
 
   testWidgets('Master Admin screen renders KPIs and vendor filters', (tester) async {
@@ -61,6 +62,21 @@ void main() {
     expect(find.text('Add Vendor'), findsOneWidget);
   });
 
+  testWidgets('Staff screen renders staff list and Add Staff button', (tester) async {
+    _setPhoneViewport(tester);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [userRoleProvider.overrideWith((_) => UserRole.vendor)],
+        child: const MaterialApp(home: StaffScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Delivery Staff'), findsOneWidget);
+    expect(find.text('Add Staff'), findsOneWidget);
+    expect(find.text('Share Login'), findsWidgets);
+    expect(find.text('Edit'), findsWidgets);
+  });
+
   testWidgets('SubscriptionLockedScreen shows renewal plans for vendor', (tester) async {
     _setPhoneViewport(tester);
     await tester.pumpWidget(
@@ -73,6 +89,7 @@ void main() {
     expect(find.text('Plan Expired / Renew Subscription'), findsOneWidget);
     expect(find.text('₹999'), findsOneWidget);
     expect(find.text('₹1,999'), findsOneWidget);
+    expect(find.text('Check Renewal Status'), findsOneWidget);
   });
 
   testWidgets('QuickDeliverySheet defaults to Credit, ₹0 paid, and editable Rate', (tester) async {
@@ -92,6 +109,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Rate (₹)'), findsOneWidget);
+    expect(find.text('20'), findsOneWidget);
     expect(find.text('Amount Paid (optional, default ₹0)'), findsOneWidget);
     expect(find.text('Save Entry'), findsOneWidget);
     expect(tester.takeException(), isNull);

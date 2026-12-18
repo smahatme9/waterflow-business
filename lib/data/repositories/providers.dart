@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/services/account_provision_service.dart';
 import '../../core/services/alarm_screen_channel.dart';
 import '../../core/services/bill_share_channel.dart';
 import '../../core/services/csv_export_service.dart';
@@ -42,6 +43,8 @@ final waterRepositoryProvider = Provider<WaterRepository>((ref) {
   return FirebaseWaterRepository(vendorId: vendorId);
 });
 
+final accountProvisionServiceProvider =
+    Provider<AccountProvisionService>((_) => AccountProvisionService());
 final billShareChannelProvider = Provider<BillShareChannel>((_) => BillShareChannel());
 final alarmScreenChannelProvider = Provider<AlarmScreenChannel>((_) => AlarmScreenChannel());
 final pdfBillServiceProvider = Provider<PdfBillService>((_) => PdfBillService());
@@ -75,27 +78,45 @@ final groupsProvider = FutureProvider<List<GroupModel>>((ref) {
 
 final staffProvider = FutureProvider<List<StaffModel>>((ref) {
   ref.watch(dataRefreshProvider);
+  final role = ref.watch(userRoleProvider);
+  if (role == UserRole.customer) return Future.value(const []);
   return ref.watch(waterRepositoryProvider).getStaff();
 });
 
-final customersProvider = FutureProvider<List<CustomerModel>>((ref) {
+final customersProvider = FutureProvider<List<CustomerModel>>((ref) async {
   ref.watch(dataRefreshProvider);
-  return ref.watch(waterRepositoryProvider).getCustomers();
+  final role = ref.watch(userRoleProvider);
+  final refId = ref.watch(currentRefIdProvider);
+  final repo = ref.watch(waterRepositoryProvider);
+  if (role == UserRole.customer && refId.isNotEmpty) {
+    final me = await repo.getCustomerById(refId);
+    return me != null ? [me] : [];
+  }
+  return repo.getCustomers();
 });
 
 final deliveriesProvider = FutureProvider<List<DeliveryModel>>((ref) {
   ref.watch(dataRefreshProvider);
-  return ref.watch(waterRepositoryProvider).getDeliveries();
+  final role = ref.watch(userRoleProvider);
+  final refId = ref.watch(currentRefIdProvider);
+  final customerFilter = (role == UserRole.customer && refId.isNotEmpty) ? refId : null;
+  return ref.watch(waterRepositoryProvider).getDeliveries(customerId: customerFilter);
 });
 
 final ordersProvider = FutureProvider<List<OrderModel>>((ref) {
   ref.watch(dataRefreshProvider);
-  return ref.watch(waterRepositoryProvider).getOrders();
+  final role = ref.watch(userRoleProvider);
+  final refId = ref.watch(currentRefIdProvider);
+  final customerFilter = (role == UserRole.customer && refId.isNotEmpty) ? refId : null;
+  return ref.watch(waterRepositoryProvider).getOrders(customerId: customerFilter);
 });
 
 final billsProvider = FutureProvider<List<BillModel>>((ref) {
   ref.watch(dataRefreshProvider);
-  return ref.watch(waterRepositoryProvider).getBills();
+  final role = ref.watch(userRoleProvider);
+  final refId = ref.watch(currentRefIdProvider);
+  final customerFilter = (role == UserRole.customer && refId.isNotEmpty) ? refId : null;
+  return ref.watch(waterRepositoryProvider).getBills(customerId: customerFilter);
 });
 
 final expensesProvider = FutureProvider<List<ExpenseModel>>((ref) {

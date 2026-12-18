@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../data/models/customer_model.dart';
+import '../../data/models/enums.dart';
 import '../../data/repositories/providers.dart';
 
 class CustomersScreen extends ConsumerStatefulWidget {
@@ -26,20 +28,50 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
       final contact = await FlutterContacts.openExternalPick();
       if (contact == null || !mounted) return;
       final id = 'cust_${DateTime.now().millisecondsSinceEpoch}';
-      final phone = contact.phones.isNotEmpty ? contact.phones.first.number : '';
+      final rawPhone = contact.phones.isNotEmpty ? contact.phones.first.number : '';
+      final rawDigits = rawPhone.replaceAll(RegExp(r'\D'), '');
+      final digits = rawDigits.length > 10 ? rawDigits.substring(rawDigits.length - 10) : rawDigits;
+      final pin = '${1000 + Random().nextInt(9000)}';
+
+      String authUid = '';
+      if (digits.length == 10) {
+        try {
+          authUid = await ref.read(accountProvisionServiceProvider).provisionStaffOrCustomer(
+                role: UserRole.customer,
+                vendorId: ref.read(activeVendorIdProvider),
+                refId: id,
+                phone: digits,
+                pin: pin,
+                active: true,
+                isDemo: ref.read(demoModeProvider),
+              );
+        } catch (_) {
+          // Still import customer record even if phone already belongs to another account
+        }
+      }
+
       await ref.read(waterRepositoryProvider).saveCustomer(
             CustomerModel(
               id: id,
               name: contact.displayName,
-              phone: phone,
+              phone: digits.length == 10 ? digits : rawPhone,
               address: 'Imported from Contacts',
               qrCodeId: 'WF-$id',
+              pin: pin,
+              loginEnabled: authUid.isNotEmpty,
+              authUid: authUid,
             ),
           );
       triggerRefresh(ref);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Imported ${contact.displayName}')),
+          SnackBar(
+            content: Text(
+              authUid.isNotEmpty
+                  ? 'Imported ${contact.displayName} (Login PIN: $pin)'
+                  : 'Imported ${contact.displayName}',
+            ),
+          ),
         );
       }
     } catch (e) {

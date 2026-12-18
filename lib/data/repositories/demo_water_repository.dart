@@ -73,12 +73,37 @@ class DemoWaterRepository implements WaterRepository {
   }
 
   @override
+  Future<void> setUserActive(String uid, bool active) async {
+    final existing = _users[uid];
+    if (existing != null) {
+      _users[uid] = UserProfileModel(
+        uid: existing.uid,
+        role: existing.role,
+        vendorId: existing.vendorId,
+        refId: existing.refId,
+        phone: existing.phone,
+        active: active,
+      );
+    }
+  }
+
+  @override
+  Future<void> deleteUserProfile(String uid) async {
+    _users.remove(uid);
+  }
+
+  @override
   Future<bool> isPhoneUsedForTrial(String normalizedPhone) async =>
       _usedPhones.contains(normalizedPhone);
 
   @override
   Future<void> claimTrialPhone(String normalizedPhone) async {
     _usedPhones.add(normalizedPhone);
+  }
+
+  @override
+  Future<void> releaseTrialPhone(String normalizedPhone) async {
+    _usedPhones.remove(normalizedPhone);
   }
 
   @override
@@ -102,8 +127,12 @@ class DemoWaterRepository implements WaterRepository {
   }
 
   @override
-  Future<void> deleteVendor(String targetVendorId) async {
+  Future<void> deleteVendor(String targetVendorId, {String? normalizedPhone}) async {
     _vendors.removeWhere((v) => v.id == targetVendorId);
+    _users.remove(targetVendorId);
+    if (normalizedPhone != null && normalizedPhone.isNotEmpty) {
+      _usedPhones.remove(normalizedPhone);
+    }
   }
 
   @override
@@ -173,6 +202,14 @@ class DemoWaterRepository implements WaterRepository {
   Future<List<CustomerModel>> getCustomers() async => List.unmodifiable(_customers);
 
   @override
+  Future<CustomerModel?> getCustomerById(String customerId) async {
+    for (final c in _customers) {
+      if (c.id == customerId) return c;
+    }
+    return null;
+  }
+
+  @override
   Future<void> saveCustomer(CustomerModel customer) async {
     final idx = _customers.indexWhere((c) => c.id == customer.id);
     if (idx >= 0) {
@@ -232,9 +269,12 @@ class DemoWaterRepository implements WaterRepository {
   }
 
   @override
-  Future<List<OrderModel>> getOrders() async {
-    final sorted = List<OrderModel>.from(_orders)..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    return sorted;
+  Future<List<OrderModel>> getOrders({String? customerId}) async {
+    final filtered = customerId == null
+        ? List<OrderModel>.from(_orders)
+        : _orders.where((o) => o.customerId == customerId).toList();
+    filtered.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return filtered;
   }
 
   @override
@@ -259,9 +299,12 @@ class DemoWaterRepository implements WaterRepository {
   }
 
   @override
-  Future<List<BillModel>> getBills() async {
-    final sorted = List<BillModel>.from(_bills)..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    return sorted;
+  Future<List<BillModel>> getBills({String? customerId}) async {
+    final filtered = customerId == null
+        ? List<BillModel>.from(_bills)
+        : _bills.where((b) => b.customerId == customerId).toList();
+    filtered.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return filtered;
   }
 
   @override

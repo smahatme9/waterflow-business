@@ -23,20 +23,24 @@ class MaintenanceScreen extends ConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-              DropdownButtonFormField<MaintenanceCategory>(
-                value: category,
-                decoration: const InputDecoration(labelText: 'Category'),
-                items: MaintenanceCategory.values
-                    .map((c) => DropdownMenuItem(value: c, child: Text(c.label)))
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => category = v);
-                },
-              ),
-              const SizedBox(height: 8),
-              TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Description')),
-              const SizedBox(height: 8),
-              TextField(controller: costCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cost (₹)')),
+                DropdownButtonFormField<MaintenanceCategory>(
+                  isExpanded: true,
+                  value: category,
+                  decoration: const InputDecoration(labelText: 'Category'),
+                  items: MaintenanceCategory.values
+                      .map((c) => DropdownMenuItem(
+                            value: c,
+                            child: Text(c.label, overflow: TextOverflow.ellipsis),
+                          ))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => category = v);
+                  },
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Description')),
+                const SizedBox(height: 8),
+                TextField(controller: costCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cost (₹)')),
               ],
             ),
           ),
@@ -48,16 +52,24 @@ class MaintenanceScreen extends ConsumerWidget {
       ),
     );
     if (ok == true && descCtrl.text.trim().isNotEmpty) {
-      await ref.read(waterRepositoryProvider).saveMaintenance(
-            MaintenanceModel(
-              id: 'mnt_${DateTime.now().millisecondsSinceEpoch}',
-              category: category,
-              description: descCtrl.text.trim(),
-              cost: double.tryParse(costCtrl.text.trim()) ?? 0,
-              dateMs: DateTime.now().millisecondsSinceEpoch,
-            ),
+      try {
+        await ref.read(waterRepositoryProvider).saveMaintenance(
+              MaintenanceModel(
+                id: 'mnt_${DateTime.now().millisecondsSinceEpoch}',
+                category: category,
+                description: descCtrl.text.trim(),
+                cost: double.tryParse(costCtrl.text.trim()) ?? 0,
+                dateMs: DateTime.now().millisecondsSinceEpoch,
+              ),
+            );
+        triggerRefresh(ref);
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not save maintenance log: $e')),
           );
-      triggerRefresh(ref);
+        }
+      }
     }
   }
 
@@ -90,8 +102,16 @@ class MaintenanceScreen extends ConsumerWidget {
                     tooltip: 'Delete Log',
                     icon: const Icon(Icons.delete_outline, color: AppTheme.dangerRed, size: 20),
                     onPressed: () async {
-                      await ref.read(waterRepositoryProvider).deleteMaintenance(m.id);
-                      triggerRefresh(ref);
+                      try {
+                        await ref.read(waterRepositoryProvider).deleteMaintenance(m.id);
+                        triggerRefresh(ref);
+                      } catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Delete failed: $e')),
+                          );
+                        }
+                      }
                     },
                   ),
                 ],

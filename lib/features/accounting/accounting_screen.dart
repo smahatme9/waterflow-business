@@ -36,17 +36,25 @@ class AccountingScreen extends ConsumerWidget {
       ),
     );
     if (ok == true && titleCtrl.text.trim().isNotEmpty) {
-      await ref.read(waterRepositoryProvider).saveExpense(
-            ExpenseModel(
-              id: 'exp_${DateTime.now().millisecondsSinceEpoch}',
-              title: titleCtrl.text.trim(),
-              category: catCtrl.text.trim(),
-              amount: double.tryParse(amtCtrl.text.trim()) ?? 0,
-              isIncome: isIncome,
-              dateMs: DateTime.now().millisecondsSinceEpoch,
-            ),
+      try {
+        await ref.read(waterRepositoryProvider).saveExpense(
+              ExpenseModel(
+                id: 'exp_${DateTime.now().millisecondsSinceEpoch}',
+                title: titleCtrl.text.trim(),
+                category: catCtrl.text.trim(),
+                amount: double.tryParse(amtCtrl.text.trim()) ?? 0,
+                isIncome: isIncome,
+                dateMs: DateTime.now().millisecondsSinceEpoch,
+              ),
+            );
+        triggerRefresh(ref);
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not save entry: $e')),
           );
-      triggerRefresh(ref);
+        }
+      }
     }
   }
 
@@ -139,8 +147,16 @@ class AccountingScreen extends ConsumerWidget {
                     IconButton(
                       icon: const Icon(Icons.delete_outline, size: 20),
                       onPressed: () async {
-                        await ref.read(waterRepositoryProvider).deleteExpense(e.id);
-                        triggerRefresh(ref);
+                        try {
+                          await ref.read(waterRepositoryProvider).deleteExpense(e.id);
+                          triggerRefresh(ref);
+                        } catch (err) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Delete failed: $err')),
+                            );
+                          }
+                        }
                       },
                     ),
                   ],

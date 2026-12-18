@@ -20,13 +20,16 @@ abstract class WaterRepository {
   Future<bool> isAdmin(String uid);
   Future<UserProfileModel?> getUserProfile(String uid);
   Future<void> saveUserProfile(UserProfileModel profile);
+  Future<void> setUserActive(String uid, bool active);
+  Future<void> deleteUserProfile(String uid);
   Future<bool> isPhoneUsedForTrial(String normalizedPhone);
   Future<void> claimTrialPhone(String normalizedPhone);
+  Future<void> releaseTrialPhone(String normalizedPhone);
   Future<AppConfigModel> getAppConfig();
   Future<void> saveAppConfig(AppConfigModel config);
   Future<List<VendorModel>> getAllVendors();
   Future<void> saveVendorById(VendorModel vendor);
-  Future<void> deleteVendor(String targetVendorId);
+  Future<void> deleteVendor(String targetVendorId, {String? normalizedPhone});
   Future<VendorModel?> findVendorByPlantCode(String plantCode);
 
   Future<VendorModel> getVendor();
@@ -44,6 +47,7 @@ abstract class WaterRepository {
   Future<void> deleteStaff(String staffId);
 
   Future<List<CustomerModel>> getCustomers();
+  Future<CustomerModel?> getCustomerById(String customerId);
   Future<void> saveCustomer(CustomerModel customer);
   Future<void> deleteCustomer(String customerId);
 
@@ -51,11 +55,11 @@ abstract class WaterRepository {
   Future<void> recordDelivery(DeliveryModel delivery);
   Future<void> deleteDelivery(DeliveryModel delivery);
 
-  Future<List<OrderModel>> getOrders();
+  Future<List<OrderModel>> getOrders({String? customerId});
   Future<void> saveOrder(OrderModel order);
   Future<void> updateOrderStatus(String orderId, OrderStatus status, {String? staffId});
 
-  Future<List<BillModel>> getBills();
+  Future<List<BillModel>> getBills({String? customerId});
   Future<void> saveBill(BillModel bill);
   Future<void> deleteBill(String billId);
 

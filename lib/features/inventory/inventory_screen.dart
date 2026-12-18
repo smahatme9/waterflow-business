@@ -10,7 +10,14 @@ class InventoryScreen extends ConsumerWidget {
   Future<void> _logVehicleMovement(BuildContext context, WidgetRef ref, {required bool isLoad}) async {
     final products = ref.read(productsProvider).valueOrNull ?? [];
     final staff = ref.read(staffProvider).valueOrNull ?? [];
-    if (products.isEmpty || staff.isEmpty) return;
+    if (products.isEmpty || staff.isEmpty) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Add at least one delivery staff member first.')),
+        );
+      }
+      return;
+    }
 
     var prod = products.first;
     var member = staff.first;
@@ -25,25 +32,37 @@ class InventoryScreen extends ConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-              DropdownButtonFormField(
-                value: member,
-                decoration: const InputDecoration(labelText: 'Staff'),
-                items: staff.map((s) => DropdownMenuItem(value: s, child: Text(s.name))).toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => member = v);
-                },
-              ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField(
-                value: prod,
-                decoration: const InputDecoration(labelText: 'SKU'),
-                items: products.map((p) => DropdownMenuItem(value: p, child: Text(p.name))).toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => prod = v);
-                },
-              ),
-              const SizedBox(height: 8),
-              TextField(controller: qtyCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Quantity')),
+                DropdownButtonFormField(
+                  isExpanded: true,
+                  value: member,
+                  decoration: const InputDecoration(labelText: 'Staff'),
+                  items: staff
+                      .map((s) => DropdownMenuItem(
+                            value: s,
+                            child: Text(s.name, overflow: TextOverflow.ellipsis),
+                          ))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => member = v);
+                  },
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField(
+                  isExpanded: true,
+                  value: prod,
+                  decoration: const InputDecoration(labelText: 'SKU'),
+                  items: products
+                      .map((p) => DropdownMenuItem(
+                            value: p,
+                            child: Text(p.name, overflow: TextOverflow.ellipsis),
+                          ))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => prod = v);
+                  },
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: qtyCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Quantity')),
               ],
             ),
           ),
@@ -57,24 +76,32 @@ class InventoryScreen extends ConsumerWidget {
     if (ok == true) {
       final qty = int.tryParse(qtyCtrl.text.trim()) ?? 0;
       if (qty <= 0) return;
-      final repo = ref.read(waterRepositoryProvider);
-      await repo.saveVehicleLoad(
-        VehicleLoadModel(
-          id: 'vl_${DateTime.now().millisecondsSinceEpoch}',
-          staffId: member.id,
-          staffName: member.name,
-          productId: prod.id,
-          productName: prod.name,
-          quantity: qty,
-          isLoad: isLoad,
-          timestamp: DateTime.now().millisecondsSinceEpoch,
-        ),
-      );
-      final delta = isLoad ? qty : -qty;
-      final maxInUse = (prod.stockTotal - prod.stockDamaged).clamp(0, prod.stockTotal);
-      final nextInUse = (prod.stockInUse + delta).clamp(0, maxInUse);
-      await repo.saveProduct(prod.copyWith(stockInUse: nextInUse));
-      triggerRefresh(ref);
+      try {
+        final repo = ref.read(waterRepositoryProvider);
+        await repo.saveVehicleLoad(
+          VehicleLoadModel(
+            id: 'vl_${DateTime.now().millisecondsSinceEpoch}',
+            staffId: member.id,
+            staffName: member.name,
+            productId: prod.id,
+            productName: prod.name,
+            quantity: qty,
+            isLoad: isLoad,
+            timestamp: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
+        final delta = isLoad ? qty : -qty;
+        final maxInUse = (prod.stockTotal - prod.stockDamaged).clamp(0, prod.stockTotal);
+        final nextInUse = (prod.stockInUse + delta).clamp(0, maxInUse);
+        await repo.saveProduct(prod.copyWith(stockInUse: nextInUse));
+        triggerRefresh(ref);
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not update inventory: $e')),
+          );
+        }
+      }
     }
   }
 

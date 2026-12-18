@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/balance_calculator.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/customer_model.dart';
@@ -23,6 +24,7 @@ class _QuickDeliverySheetState extends ConsumerState<QuickDeliverySheet> {
   final _rateCtrl = TextEditingController();
   final _paidCtrl = TextEditingController(text: '0');
   bool _rateInitialized = false;
+  bool _saving = false;
 
   @override
   void dispose() {
@@ -41,11 +43,17 @@ class _QuickDeliverySheetState extends ConsumerState<QuickDeliverySheet> {
     final product = products.where((p) => p.id == _productId).firstOrNull ?? (products.isNotEmpty ? products.first : null);
     final defaultRate = product != null
         ? BalanceCalculator.effectiveRate(customer: widget.customer, product: product)
-        : 30.0;
+        : (widget.customer.customRates[_productId] ?? 30.0);
 
+    // Wait until products finish loading before locking initial custom rate
     if (!_rateInitialized) {
-      _syncRate(defaultRate);
-      _rateInitialized = true;
+      if (product != null) {
+        _productId = product.id;
+        _syncRate(defaultRate);
+        _rateInitialized = true;
+      } else if (_rateCtrl.text.isEmpty) {
+        _syncRate(defaultRate);
+      }
     }
 
     final rate = double.tryParse(_rateCtrl.text.trim()) ?? defaultRate;
@@ -152,37 +160,59 @@ class _QuickDeliverySheetState extends ConsumerState<QuickDeliverySheet> {
               ),
               const SizedBox(height: 16),
               FilledButton.icon(
-                onPressed: product == null
+                onPressed: (product == null || _saving)
                     ? null
                     : () async {
-                        final now = DateTime.now();
-                        final delivery = DeliveryModel(
-                          id: 'del_${now.millisecondsSinceEpoch}',
-                          customerId: widget.customer.id,
-                          customerName: widget.customer.name,
-                          staffId: ref.read(userRoleProvider).key,
-                          dateKey: AppFormatters.dateKey(now),
-                          items: [
-                            DeliveryItem(
-                              productId: product.id,
-                              productName: product.name,
-                              delivered: _delivered,
-                              emptyReturned: _returned,
-                              rate: rate,
-                            ),
-                          ],
-                          amountPaid: paidAmount > 0 ? paidAmount : 0.0,
-                          paymentMode: paidAmount > 0 ? _mode : PaymentMode.credit,
-                          lat: widget.customer.lat,
-                          lng: widget.customer.lng,
-                          timestamp: now.millisecondsSinceEpoch,
-                        );
-                        await ref.read(waterRepositoryProvider).recordDelivery(delivery);
-                        triggerRefresh(ref);
-                        if (context.mounted) Navigator.pop(context);
+                        setState(() => _saving = true);
+                        try {
+                          final now = DateTime.now();
+                          final refId = ref.read(currentRefIdProvider);
+                          final role = ref.read(userRoleProvider);
+                          final delivery = DeliveryModel(
+                            id: 'del_${now.millisecondsSinceEpoch}',
+                            customerId: widget.customer.id,
+                            customerName: widget.customer.name,
+                            staffId: refId.isNotEmpty ? refId : role.key,
+                            dateKey: AppFormatters.dateKey(now),
+                            items: [
+                              DeliveryItem(
+                                productId: product.id,
+                                productName: product.name,
+                                delivered: _delivered,
+                                emptyReturned: _returned,
+                                rate: rate,
+                              ),
+                            ],
+                            amountPaid: paidAmount > 0 ? paidAmount : 0.0,
+                            paymentMode: paidAmount > 0 ? _mode : PaymentMode.credit,
+                            lat: widget.customer.lat,
+                            lng: widget.customer.lng,
+                            timestamp: now.millisecondsSinceEpoch,
+                          );
+                          await ref.read(waterRepositoryProvider).recordDelivery(delivery);
+                          triggerRefresh(ref);
+                          if (context.mounted) Navigator.pop(context);
+                        } catch (e) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                backgroundColor: AppTheme.dangerRed,
+                                content: Text('Could not record delivery: $e'),
+                              ),
+                            );
+                          }
+                        } finally {
+                          if (mounted) setState(() => _saving = false);
+                        }
                       },
-                icon: const Icon(Icons.check),
-                label: const Text('Save Entry'),
+                icon: _saving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Icon(Icons.check),
+                label: Text(_saving ? 'Saving...' : 'Save Entry'),
               ),
             ],
           ),

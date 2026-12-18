@@ -270,7 +270,10 @@ class _CustomerDashboard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final me = customers.isNotEmpty ? customers.first : null;
+    final refId = ref.watch(currentRefIdProvider);
+    final me = refId.isNotEmpty
+        ? customers.where((c) => c.id == refId).firstOrNull
+        : (customers.isNotEmpty ? customers.first : null);
     final myOrders = me == null ? [] : orders.where((o) => o.customerId == me.id).toList();
     final jarsInUse = me != null ? (me.totalJarsInUse as int) : 0;
     final dueAmount = me != null ? (me.dueAmount as double) : 0.0;
@@ -325,7 +328,7 @@ class _CustomerDashboard extends ConsumerWidget {
             icon: const Icon(Icons.calendar_month),
             label: const Text('View Monthly Delivery Card'),
           ),
-        if (dueAmount > 0) ...[
+        if (dueAmount > 0 && me != null) ...[
           const SizedBox(height: 10),
           OutlinedButton.icon(
             onPressed: () {

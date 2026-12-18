@@ -20,8 +20,8 @@
     },
     "users": {
       "$uid": {
-        ".read": "auth != null && (auth.uid == $uid || root.child('admins').child(auth.uid).val() == true)",
-        ".write": "auth != null && (root.child('admins').child(auth.uid).val() == true || (auth.uid == $uid && newData.child('role').val() != 'admin'))"
+        ".read": "auth != null && (auth.uid == $uid || root.child('admins').child(auth.uid).val() == true || (data.exists() && data.child('vendorId').val() == auth.uid))",
+        ".write": "auth != null && (root.child('admins').child(auth.uid).val() == true || (auth.uid == $uid && newData.child('role').val() != 'admin') || (data.exists() && data.child('vendorId').val() == auth.uid && (!newData.exists() || (newData.child('role').val() != 'admin' && newData.child('vendorId').val() == auth.uid))))"
       }
     },
     "vendors": {
@@ -33,19 +33,19 @@
     },
     "products": {
       "$vendorId": {
-        ".read": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || root.child('users').child(auth.uid).child('vendorId').val() == $vendorId) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))",
+        ".read": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('active').val() == true)) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))",
         ".write": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('role').val() == 'staff' && root.child('users').child(auth.uid).child('active').val() == true)) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))"
       }
     },
     "groups": {
       "$vendorId": {
-        ".read": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || root.child('users').child(auth.uid).child('vendorId').val() == $vendorId) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))",
+        ".read": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('active').val() == true)) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))",
         ".write": "auth != null && (root.child('admins').child(auth.uid).val() == true || (auth.uid == $vendorId && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))"
       }
     },
     "staff": {
       "$vendorId": {
-        ".read": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('role').val() == 'staff')) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))",
+        ".read": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('role').val() == 'staff' && root.child('users').child(auth.uid).child('active').val() == true)) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))",
         ".write": "auth != null && (root.child('admins').child(auth.uid).val() == true || (auth.uid == $vendorId && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))"
       }
     },
@@ -53,29 +53,31 @@
       "$vendorId": {
         ".read": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('role').val() == 'staff' && root.child('users').child(auth.uid).child('active').val() == true)) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))",
         "$customerId": {
-          ".read": "auth != null && ((auth.uid == $customerId || root.child('users').child(auth.uid).child('refId').val() == $customerId) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now)",
+          ".read": "auth != null && ((auth.uid == $customerId || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('refId').val() == $customerId && root.child('users').child(auth.uid).child('active').val() == true)) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now)",
           ".write": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('role').val() == 'staff' && root.child('users').child(auth.uid).child('active').val() == true)) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))"
         }
       }
     },
     "deliveries": {
       "$vendorId": {
-        ".read": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || root.child('users').child(auth.uid).child('vendorId').val() == $vendorId) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))",
+        ".read": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('active').val() == true)) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))",
         ".write": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('role').val() == 'staff' && root.child('users').child(auth.uid).child('active').val() == true)) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))"
       }
     },
     "orders": {
       "$vendorId": {
-        ".read": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('role').val() == 'staff')) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))",
+        ".indexOn": ["customerId"],
+        ".read": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('role').val() == 'staff' && root.child('users').child(auth.uid).child('active').val() == true) || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('role').val() == 'customer' && root.child('users').child(auth.uid).child('active').val() == true && query.orderByChild == 'customerId' && query.equalTo == root.child('users').child(auth.uid).child('refId').val())) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))",
         "$orderId": {
           ".read": "auth != null && ((data.child('customerId').val() == auth.uid || data.child('customerId').val() == root.child('users').child(auth.uid).child('refId').val()) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now)",
-          ".write": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('role').val() == 'staff' && root.child('users').child(auth.uid).child('active').val() == true) || (!data.exists() && (newData.child('customerId').val() == auth.uid || newData.child('customerId').val() == root.child('users').child(auth.uid).child('refId').val()))) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))"
+          ".write": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('role').val() == 'staff' && root.child('users').child(auth.uid).child('active').val() == true) || (!data.exists() && root.child('users').child(auth.uid).child('active').val() == true && (newData.child('customerId').val() == auth.uid || newData.child('customerId').val() == root.child('users').child(auth.uid).child('refId').val()))) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))"
         }
       }
     },
     "bills": {
       "$vendorId": {
-        ".read": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('role').val() == 'staff')) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))",
+        ".indexOn": ["customerId"],
+        ".read": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('role').val() == 'staff' && root.child('users').child(auth.uid).child('active').val() == true) || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('role').val() == 'customer' && root.child('users').child(auth.uid).child('active').val() == true && query.orderByChild == 'customerId' && query.equalTo == root.child('users').child(auth.uid).child('refId').val())) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))",
         "$billId": {
           ".read": "auth != null && ((data.child('customerId').val() == auth.uid || data.child('customerId').val() == root.child('users').child(auth.uid).child('refId').val()) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now)",
           ".write": "auth != null && (root.child('admins').child(auth.uid).val() == true || (auth.uid == $vendorId && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))"
@@ -96,7 +98,7 @@
     },
     "vehicleLoads": {
       "$vendorId": {
-        ".read": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('role').val() == 'staff')) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))",
+        ".read": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('role').val() == 'staff' && root.child('users').child(auth.uid).child('active').val() == true)) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))",
         ".write": "auth != null && (root.child('admins').child(auth.uid).val() == true || ((auth.uid == $vendorId || (root.child('users').child(auth.uid).child('vendorId').val() == $vendorId && root.child('users').child(auth.uid).child('role').val() == 'staff' && root.child('users').child(auth.uid).child('active').val() == true)) && root.child('vendors').child($vendorId).child('isActive').val() == true && root.child('vendors').child($vendorId).child('expiresAt').val() > now))"
       }
     }
