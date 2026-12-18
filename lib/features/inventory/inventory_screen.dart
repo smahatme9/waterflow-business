@@ -53,8 +53,20 @@ class InventoryScreen extends ConsumerWidget {
   }
 
   Future<void> _logVehicleMovement(BuildContext context, WidgetRef ref, {required bool isLoad}) async {
-    final products = ref.read(productsProvider).valueOrNull ?? await ref.read(productsProvider.future);
-    final staff = ref.read(staffProvider).valueOrNull ?? await ref.read(staffProvider.future);
+    final List<ProductModel> products;
+    final cachedProducts = ref.read(productsProvider).valueOrNull;
+    if (cachedProducts != null) {
+      products = cachedProducts;
+    } else {
+      products = await ref.read(productsProvider.future);
+    }
+    final List<StaffModel> staff;
+    final cachedStaff = ref.read(staffProvider).valueOrNull;
+    if (cachedStaff != null) {
+      staff = cachedStaff;
+    } else {
+      staff = await ref.read(staffProvider.future);
+    }
     if (!context.mounted) return;
     if (products.isEmpty || staff.isEmpty) {
       if (context.mounted) {
