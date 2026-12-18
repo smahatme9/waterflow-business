@@ -272,14 +272,23 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(s.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                            Text(
+                              s.name,
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                             Text(
                               '${s.phone} • ${s.assignedVehicle.isNotEmpty ? s.assignedVehicle : 'No vehicle'}',
                               style: const TextStyle(fontSize: 12),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                             Text(
                               'PIN: ${s.pin.isNotEmpty ? s.pin : '—'} • $count trips',
                               style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ],
                         ),
@@ -291,24 +300,30 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      TextButton.icon(
-                        onPressed: _busy ? null : () => _staffDialog(existing: s),
-                        icon: const Icon(Icons.edit_outlined, size: 16),
-                        label: const Text('Edit'),
-                      ),
-                      TextButton.icon(
-                        onPressed: () => _shareLoginOnWhatsApp(s),
-                        icon: const Icon(Icons.chat, size: 16),
-                        label: const Text('Share Login'),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.delete_outline, size: 20),
-                        onPressed: _busy ? null : () => _deleteStaff(s),
-                      ),
-                    ],
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: [
+                        TextButton.icon(
+                          onPressed: _busy ? null : () => _staffDialog(existing: s),
+                          icon: const Icon(Icons.edit_outlined, size: 16),
+                          label: const Text('Edit'),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => _shareLoginOnWhatsApp(s),
+                          icon: const Icon(Icons.chat, size: 16),
+                          label: const Text('Share Login'),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline, size: 20),
+                          onPressed: _busy ? null : () => _deleteStaff(s),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
