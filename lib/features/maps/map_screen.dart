@@ -18,6 +18,9 @@ class MapScreen extends ConsumerWidget {
         .map((d) => d.customerId)
         .toSet();
 
+    final mappedCustomers = customers.where((c) => c.lat != null && c.lng != null).toList();
+    final unmappedCount = customers.length - mappedCustomers.length;
+
     final markers = <Marker>{
       if (vendor != null)
         Marker(
@@ -26,10 +29,10 @@ class MapScreen extends ConsumerWidget {
           infoWindow: InfoWindow(title: vendor.businessName, snippet: 'Plant / Depot'),
           icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
         ),
-      for (final c in customers)
+      for (final c in mappedCustomers)
         Marker(
           markerId: MarkerId(c.id),
-          position: LatLng(c.lat, c.lng),
+          position: LatLng(c.lat!, c.lng!),
           infoWindow: InfoWindow(
             title: c.name,
             snippet: '${c.totalJarsInUse} jars • Due ${AppFormatters.currency(c.dueAmount)}',
@@ -48,7 +51,14 @@ class MapScreen extends ConsumerWidget {
         ),
     };
 
-    final center = vendor != null ? LatLng(vendor.lat, vendor.lng) : const LatLng(20.9374, 77.7796);
+    final LatLng center;
+    if (vendor != null) {
+      center = LatLng(vendor.lat, vendor.lng);
+    } else if (mappedCustomers.isNotEmpty) {
+      center = LatLng(mappedCustomers.first.lat!, mappedCustomers.first.lng!);
+    } else {
+      center = const LatLng(20.9374, 77.7796);
+    }
 
     return Scaffold(
       appBar: AppBar(title: const Text('Delivery Map')),
@@ -66,6 +76,17 @@ class MapScreen extends ConsumerWidget {
               ],
             ),
           ),
+          if (unmappedCount > 0)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              color: Colors.amber.shade50,
+              child: Text(
+                '$unmappedCount customer(s) skipped (no GPS location captured yet).',
+                style: TextStyle(fontSize: 12, color: Colors.amber.shade900),
+                textAlign: TextAlign.center,
+              ),
+            ),
           Expanded(
             child: GoogleMap(
               initialCameraPosition: CameraPosition(target: center, zoom: 13.5),

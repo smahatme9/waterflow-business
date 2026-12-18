@@ -5,11 +5,28 @@ import '../../core/utils/formatters.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../data/models/customer_model.dart';
 import '../../data/models/delivery_model.dart';
+import '../../data/models/enums.dart';
 import '../../data/repositories/providers.dart';
 import 'quick_delivery_sheet.dart';
 
 class DeliveriesScreen extends ConsumerStatefulWidget {
   const DeliveriesScreen({super.key});
+
+  /// Filters customers for the Quick Delivery selector dialog by name or phone (BUG-20).
+  static List<CustomerModel> filterCustomersForQuery(
+    List<CustomerModel> customers,
+    String query,
+  ) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return customers;
+    return customers
+        .where(
+          (c) =>
+              c.name.toLowerCase().contains(q) ||
+              c.phone.toLowerCase().contains(q),
+        )
+        .toList();
+  }
 
   @override
   ConsumerState<DeliveriesScreen> createState() => _DeliveriesScreenState();
@@ -19,32 +36,90 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
   bool _busy = false;
 
   Future<void> _pickCustomerAndDeliver(List<CustomerModel> customers) async {
-    final chosen = await showDialog<CustomerModel>(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        title: const Text('Select Customer'),
-        children: customers
-            .map(
-              (c) => SimpleDialogOption(
-                onPressed: () => Navigator.pop(ctx, c),
+    final searchCtrl = TextEditingController();
+    CustomerModel? chosen;
+    try {
+      chosen = await showDialog<CustomerModel>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setLocal) {
+            final filtered = DeliveriesScreen.filterCustomersForQuery(
+              customers,
+              searchCtrl.text,
+            );
+            return AlertDialog(
+              title: const Text('Select Customer'),
+              content: SizedBox(
+                width: double.maxFinite,
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    Text('${c.address} • Jars: ${c.totalJarsInUse}', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                    TextField(
+                      controller: searchCtrl,
+                      autofocus: false,
+                      decoration: InputDecoration(
+                        hintText: 'Search by name or phone...',
+                        prefixIcon: const Icon(Icons.search),
+                        suffixIcon: searchCtrl.text.isNotEmpty
+                            ? IconButton(
+                                tooltip: 'Clear search',
+                                icon: const Icon(Icons.close, size: 18),
+                                onPressed: () {
+                                  searchCtrl.clear();
+                                  setLocal(() {});
+                                },
+                              )
+                            : null,
+                        isDense: true,
+                      ),
+                      onChanged: (_) => setLocal(() {}),
+                    ),
+                    const SizedBox(height: 8),
+                    Flexible(
+                      child: filtered.isEmpty
+                          ? const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 20),
+                              child: Text('No matching customers found.'),
+                            )
+                          : ListView.builder(
+                              shrinkWrap: true,
+                              itemCount: filtered.length,
+                              itemBuilder: (_, idx) {
+                                final c = filtered[idx];
+                                return ListTile(
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                                  title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                                  subtitle: Text(
+                                    '${c.phone} • ${c.address} • Jars: ${c.totalJarsInUse}',
+                                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                                  ),
+                                  onTap: () => Navigator.pop(ctx, c),
+                                );
+                              },
+                            ),
+                    ),
                   ],
                 ),
               ),
-            )
-            .toList(),
-      ),
-    );
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    } finally {
+      searchCtrl.dispose();
+    }
     if (chosen != null && mounted) {
       showModalBottomSheet<bool>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
-        builder: (_) => QuickDeliverySheet(customer: chosen),
+        builder: (_) => QuickDeliverySheet(customer: chosen!),
       );
     }
   }
@@ -88,16 +163,21 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final role = ref.watch(userRoleProvider);
+    final canLogDelivery = role == UserRole.vendor || role == UserRole.staff;
+    final canDelete = role == UserRole.vendor;
     final deliveriesAsync = ref.watch(deliveriesProvider);
     final customers = ref.watch(customersProvider).valueOrNull ?? [];
 
     return Scaffold(
       appBar: AppBar(title: const Text('Deliveries Ledger')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: customers.isEmpty ? null : () => _pickCustomerAndDeliver(customers),
-        icon: const Icon(Icons.add),
-        label: const Text('Quick Delivery'),
-      ),
+      floatingActionButton: canLogDelivery
+          ? FloatingActionButton.extended(
+              onPressed: customers.isEmpty ? null : () => _pickCustomerAndDeliver(customers),
+              icon: const Icon(Icons.add),
+              label: const Text('Quick Delivery'),
+            )
+          : null,
       body: deliveriesAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Error: $e')),
@@ -130,11 +210,12 @@ class _DeliveriesScreenState extends ConsumerState<DeliveriesScreen> {
                           Text('Paid ${AppFormatters.currency(d.amountPaid)}', style: const TextStyle(fontSize: 11, color: AppTheme.successGreen)),
                         ],
                       ),
-                      IconButton(
-                        tooltip: 'Delete Delivery',
-                        icon: const Icon(Icons.delete_outline, size: 20),
-                        onPressed: _busy ? null : () => _confirmAndDelete(d),
-                      ),
+                      if (canDelete)
+                        IconButton(
+                          tooltip: 'Delete Delivery',
+                          icon: const Icon(Icons.delete_outline, size: 20),
+                          onPressed: _busy ? null : () => _confirmAndDelete(d),
+                        ),
                     ],
                   ),
                 ),

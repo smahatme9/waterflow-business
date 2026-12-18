@@ -5,19 +5,76 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../data/models/customer_model.dart';
+import '../../data/models/enums.dart';
 import '../../data/repositories/providers.dart';
 import '../deliveries/quick_delivery_sheet.dart';
 
-class CustomerDetailScreen extends ConsumerWidget {
+class CustomerDetailScreen extends ConsumerStatefulWidget {
   final String customerId;
   const CustomerDetailScreen({super.key, required this.customerId});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CustomerDetailScreen> createState() => _CustomerDetailScreenState();
+}
+
+class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
+  bool _busy = false;
+
+  Future<void> _confirmAndDelete(CustomerModel customer) async {
+    if (_busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Customer?'),
+        content: Text(
+          'Permanently delete "${customer.name}" and disable their linked login profile?',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.dangerRed),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted || _busy) return;
+
+    setState(() => _busy = true);
+    try {
+      final repo = ref.read(waterRepositoryProvider);
+      await repo.deleteCustomer(customer.id);
+      if (customer.authUid.isNotEmpty) {
+        await repo.deleteUserProfile(customer.authUid);
+      }
+      triggerRefresh(ref);
+      if (mounted) context.pop();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not delete customer: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final role = ref.watch(userRoleProvider);
+    final isVendor = role == UserRole.vendor;
+    final isStaff = role == UserRole.staff;
+    final canEdit = isVendor || isStaff;
+    final canDelete = isVendor; // Staff must NOT see Delete Customer (BUG-11)
+    final canRecordDelivery = isVendor || isStaff;
+
     final customers = ref.watch(customersProvider).valueOrNull ?? [];
-    final customer = customers.where((c) => c.id == customerId).firstOrNull;
+    final customer = customers.where((c) => c.id == widget.customerId).firstOrNull;
     final deliveries = (ref.watch(deliveriesProvider).valueOrNull ?? [])
-        .where((d) => d.customerId == customerId)
+        .where((d) => d.customerId == widget.customerId)
         .toList();
 
     if (customer == null) {
@@ -31,44 +88,36 @@ class CustomerDetailScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Text(customer.name),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () => context.push('/customers/edit/${customer.id}'),
-          ),
-          IconButton(
-            icon: const Icon(Icons.delete_outline),
-            onPressed: () async {
-              try {
-                final repo = ref.read(waterRepositoryProvider);
-                await repo.deleteCustomer(customer.id);
-                if (customer.authUid.isNotEmpty) {
-                  await repo.deleteUserProfile(customer.authUid);
-                }
-                triggerRefresh(ref);
-                if (context.mounted) context.pop();
-              } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not delete customer: $e')),
-                  );
-                }
-              }
-            },
-          ),
+          if (canEdit)
+            IconButton(
+              tooltip: 'Edit Customer',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: _busy ? null : () => context.push('/customers/edit/${customer.id}'),
+            ),
+          if (canDelete)
+            IconButton(
+              tooltip: 'Delete Customer',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: _busy ? null : () => _confirmAndDelete(customer),
+            ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          showModalBottomSheet(
-            context: context,
-            isScrollControlled: true,
-            useSafeArea: true,
-            builder: (_) => QuickDeliverySheet(customer: customer),
-          );
-        },
-        icon: const Icon(Icons.add),
-        label: const Text('Record Delivery'),
-      ),
+      floatingActionButton: canRecordDelivery
+          ? FloatingActionButton.extended(
+              onPressed: _busy
+                  ? null
+                  : () {
+                      showModalBottomSheet(
+                        context: context,
+                        isScrollControlled: true,
+                        useSafeArea: true,
+                        builder: (_) => QuickDeliverySheet(customer: customer),
+                      );
+                    },
+              icon: const Icon(Icons.add),
+              label: const Text('Record Delivery'),
+            )
+          : null,
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
         children: [

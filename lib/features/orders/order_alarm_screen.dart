@@ -76,10 +76,18 @@ class _OrderAlarmScreenState extends ConsumerState<OrderAlarmScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 16),
                       ),
                       onPressed: () async {
-                        await ref.read(waterRepositoryProvider).updateOrderStatus(widget.orderId, OrderStatus.cancelled);
-                        await ref.read(alarmScreenChannelProvider).showOnLock(false);
-                        triggerRefresh(ref);
-                        if (context.mounted) context.pop();
+                        try {
+                          await ref.read(waterRepositoryProvider).updateOrderStatus(widget.orderId, OrderStatus.cancelled);
+                          await ref.read(alarmScreenChannelProvider).showOnLock(false);
+                          triggerRefresh(ref);
+                          if (context.mounted) context.pop();
+                        } catch (e) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not dismiss order: $e')),
+                            );
+                          }
+                        }
                       },
                       icon: const Icon(Icons.close),
                       label: const Text('Dismiss'),
@@ -93,11 +101,19 @@ class _OrderAlarmScreenState extends ConsumerState<OrderAlarmScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 16),
                       ),
                       onPressed: () async {
-                        await ref.read(alarmScreenChannelProvider).unlock();
-                        await ref.read(waterRepositoryProvider).updateOrderStatus(widget.orderId, OrderStatus.accepted);
-                        await ref.read(alarmScreenChannelProvider).showOnLock(false);
-                        triggerRefresh(ref);
-                        if (context.mounted) context.pop();
+                        try {
+                          await ref.read(alarmScreenChannelProvider).unlock();
+                          await ref.read(waterRepositoryProvider).updateOrderStatus(widget.orderId, OrderStatus.accepted);
+                          await ref.read(alarmScreenChannelProvider).showOnLock(false);
+                          triggerRefresh(ref);
+                          if (context.mounted) context.pop();
+                        } catch (e) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not accept order: $e')),
+                            );
+                          }
+                        }
                       },
                       icon: const Icon(Icons.check),
                       label: const Text('Accept Order'),

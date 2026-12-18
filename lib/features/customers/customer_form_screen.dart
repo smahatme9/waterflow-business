@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_theme.dart';
@@ -32,6 +33,9 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
   bool _isActive = true;
   bool _loginEnabled = true;
   bool _saving = false;
+  bool _locating = false;
+  double? _lat;
+  double? _lng;
   Map<String, List<String>> _locations = {};
   CustomerModel? _existing;
 
@@ -69,6 +73,8 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
         _groupId = existing.groupId;
         _isActive = existing.isActive;
         _loginEnabled = existing.loginEnabled;
+        _lat = existing.lat;
+        _lng = existing.lng;
         if (existing.pin.isNotEmpty) {
           _pinCtrl.text = existing.pin;
         }
@@ -114,6 +120,82 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
       'Open WaterFlow Business > Staff / Customer tab > Enter your Mobile Number and 4-Digit PIN to track jars & bills.',
     );
     await launchUrl(Uri.parse('https://wa.me/$phone?text=$msg'), mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _captureCurrentLocation() async {
+    if (_locating) return;
+    setState(() => _locating = true);
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              backgroundColor: AppTheme.dangerRed,
+              content: Text('Location services are off. Please turn on GPS and try again.'),
+            ),
+          );
+        }
+        return;
+      }
+
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              backgroundColor: AppTheme.dangerRed,
+              content: Text('Location permission denied.'),
+            ),
+          );
+        }
+        return;
+      }
+      if (permission == LocationPermission.deniedForever) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              backgroundColor: AppTheme.dangerRed,
+              content: Text('Location permission permanently denied. Enable it in app settings.'),
+            ),
+          );
+        }
+        return;
+      }
+
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 15),
+        ),
+      );
+      if (!mounted) return;
+      setState(() {
+        _lat = pos.latitude;
+        _lng = pos.longitude;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'GPS captured: ${pos.latitude.toStringAsFixed(5)}, ${pos.longitude.toStringAsFixed(5)}',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppTheme.dangerRed,
+            content: Text('Could not get GPS location: $e'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
   }
 
   Future<void> _save() async {
@@ -187,8 +269,8 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
         isActive: _isActive,
         jarBalances: _existing?.jarBalances ?? {},
         customRates: rates,
-        lat: _existing?.lat ?? 20.9374,
-        lng: _existing?.lng ?? 77.7796,
+        lat: _lat,
+        lng: _lng,
         pin: pin,
         loginEnabled: _loginEnabled,
         authUid: authUid,
@@ -266,6 +348,45 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                   decoration: const InputDecoration(labelText: 'Address *'),
                   validator: (v) => (v == null || v.trim().isEmpty) ? 'Address is required' : null,
                 ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _locating ? null : _captureCurrentLocation,
+                        icon: _locating
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.my_location),
+                        label: Text(
+                          _locating ? 'Getting GPS...' : 'Use Current GPS Location',
+                        ),
+                      ),
+                    ),
+                    if (_lat != null && _lng != null) ...[
+                      const SizedBox(width: 8),
+                      IconButton(
+                        tooltip: 'Clear GPS Location',
+                        icon: const Icon(Icons.close),
+                        onPressed: () => setState(() {
+                          _lat = null;
+                          _lng = null;
+                        }),
+                      ),
+                    ],
+                  ],
+                ),
+                if (_lat != null && _lng != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      'Saved GPS: ${_lat!.toStringAsFixed(5)}, ${_lng!.toStringAsFixed(5)}',
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                    ),
+                  ),
                 const SizedBox(height: 12),
                 if (states.isNotEmpty) ...[
                   DropdownButtonFormField<String>(

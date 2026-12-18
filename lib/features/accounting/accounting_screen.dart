@@ -13,6 +13,7 @@ class AccountingScreen extends ConsumerWidget {
     final titleCtrl = TextEditingController();
     final catCtrl = TextEditingController(text: isIncome ? 'Bulk Order' : 'Operations');
     final amtCtrl = TextEditingController();
+    try {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -55,6 +56,11 @@ class AccountingScreen extends ConsumerWidget {
           );
         }
       }
+    }
+    } finally {
+      titleCtrl.dispose();
+      catCtrl.dispose();
+      amtCtrl.dispose();
     }
   }
 

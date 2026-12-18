@@ -6,8 +6,8 @@ class CustomerModel {
   final String state;
   final String city;
   final String groupId;
-  final double lat;
-  final double lng;
+  final double? lat;
+  final double? lng;
   final String qrCodeId;
   final double dueAmount;
   final bool isActive;
@@ -25,8 +25,8 @@ class CustomerModel {
     this.state = 'Maharashtra',
     this.city = 'Amravati',
     this.groupId = '',
-    this.lat = 20.7453,
-    this.lng = 78.6022,
+    this.lat,
+    this.lng,
     required this.qrCodeId,
     this.dueAmount = 0.0,
     this.isActive = true,
@@ -39,6 +39,8 @@ class CustomerModel {
 
   int get totalJarsInUse => jarBalances.values.fold(0, (sum, v) => sum + v);
 
+  bool get hasLocation => lat != null && lng != null;
+
   CustomerModel copyWith({
     String? name,
     String? phone,
@@ -48,6 +50,7 @@ class CustomerModel {
     String? groupId,
     double? lat,
     double? lng,
+    bool clearLocation = false,
     String? qrCodeId,
     double? dueAmount,
     bool? isActive,
@@ -65,8 +68,8 @@ class CustomerModel {
       state: state ?? this.state,
       city: city ?? this.city,
       groupId: groupId ?? this.groupId,
-      lat: lat ?? this.lat,
-      lng: lng ?? this.lng,
+      lat: clearLocation ? null : (lat ?? this.lat),
+      lng: clearLocation ? null : (lng ?? this.lng),
       qrCodeId: qrCodeId ?? this.qrCodeId,
       dueAmount: dueAmount ?? this.dueAmount,
       isActive: isActive ?? this.isActive,
@@ -98,6 +101,12 @@ class CustomerModel {
         'authUid': authUid,
       };
 
+  static double? _parseNullableDouble(dynamic v) {
+    if (v == null) return null;
+    if (v is num) return v.toDouble();
+    return double.tryParse(v.toString());
+  }
+
   factory CustomerModel.fromJson(String id, Map<dynamic, dynamic> json) {
     final rawBalances = json['jarBalances'] is Map
         ? json['jarBalances'] as Map<dynamic, dynamic>
@@ -113,10 +122,10 @@ class CustomerModel {
       state: (json['state'] ?? 'Maharashtra').toString(),
       city: (json['city'] ?? 'Amravati').toString(),
       groupId: (json['groupId'] ?? '').toString(),
-      lat: (json['lat'] as num?)?.toDouble() ?? 20.7453,
-      lng: (json['lng'] as num?)?.toDouble() ?? 78.6022,
+      lat: _parseNullableDouble(json['lat']),
+      lng: _parseNullableDouble(json['lng']),
       qrCodeId: (json['qrCodeId'] ?? 'WF-$id').toString(),
-      dueAmount: (json['dueAmount'] as num?)?.toDouble() ?? 0.0,
+      dueAmount: _parseNullableDouble(json['dueAmount']) ?? 0.0,
       isActive: (json['isActive'] as bool?) ?? true,
       jarBalances: rawBalances.map(
         (k, v) => MapEntry(k.toString(), v is num ? v.toInt() : (int.tryParse('${v ?? ''}') ?? 0)),

@@ -1,3 +1,6 @@
+import 'package:waterflow_business/features/customers/customer_detail_screen.dart';
+import 'package:waterflow_business/data/models/staff_model.dart';
+import 'package:waterflow_business/data/models/bill_model.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -469,5 +472,158 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('5'), findsOneWidget);
     expect(find.textContaining('Bill Total: ₹150'), findsOneWidget);
+  });
+
+  testWidgets('CustomerDetailScreen hides Delete from Staff and confirms for Vendor (BUG-11)', (tester) async {
+    _setPhoneViewport(tester);
+    const customer = CustomerModel(
+      id: 'cust_del',
+      name: 'Delete Check Customer',
+      phone: '9876543210',
+      address: 'Main Road',
+      qrCodeId: 'WF-del',
+    );
+
+    // Staff view: no Delete Customer icon
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('cust_detail_staff'),
+        overrides: [
+          userRoleProvider.overrideWith((_) => UserRole.staff),
+          customersProvider.overrideWith((_) async => const [customer]),
+          deliveriesProvider.overrideWith((_) async => const []),
+        ],
+        child: const MaterialApp(home: CustomerDetailScreen(customerId: 'cust_del')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Delete Customer'), findsNothing);
+    expect(find.byTooltip('Edit Customer'), findsOneWidget);
+
+    // Vendor view: shows Delete Customer icon and confirmation dialog
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('cust_detail_vendor'),
+        overrides: [
+          userRoleProvider.overrideWith((_) => UserRole.vendor),
+          customersProvider.overrideWith((_) async => const [customer]),
+          deliveriesProvider.overrideWith((_) async => const []),
+        ],
+        child: const MaterialApp(home: CustomerDetailScreen(customerId: 'cust_del')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Delete Customer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete Customer?'), findsOneWidget);
+    expect(find.text('Cancel'), findsOneWidget);
+  });
+
+  testWidgets('StaffScreen asks confirmation before deleting staff (BUG-11)', (tester) async {
+    _setPhoneViewport(tester);
+    const staff = StaffModel(
+      id: 'staff_del',
+      name: 'Ravi Kumar',
+      phone: '9876543210',
+      role: 'delivery',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('staff_delete_confirm'),
+        overrides: [
+          userRoleProvider.overrideWith((_) => UserRole.vendor),
+          staffProvider.overrideWith((_) async => const [staff]),
+          deliveriesProvider.overrideWith((_) async => const []),
+        ],
+        child: const MaterialApp(home: StaffScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Delete Staff'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete Staff?'), findsOneWidget);
+    expect(find.text('Cancel'), findsOneWidget);
+  });
+
+  testWidgets('BillingScreen asks confirmation before deleting bill (BUG-11)', (tester) async {
+    _setPhoneViewport(tester);
+    const bill = BillModel(
+      id: 'bill_del',
+      customerId: 'c1',
+      customerName: 'Ramesh',
+      periodStart: '2026-12-01',
+      periodEnd: '2026-12-18',
+      totalAmount: 300,
+      paidAmount: 0,
+      status: BillStatus.unpaid,
+      createdAt: 1000,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('bill_delete_confirm'),
+        overrides: [
+          userRoleProvider.overrideWith((_) => UserRole.vendor),
+          billsProvider.overrideWith((_) async => const [bill]),
+          customersProvider.overrideWith((_) async => const []),
+        ],
+        child: const MaterialApp(home: BillingScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Delete Bill'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete Bill?'), findsOneWidget);
+    expect(find.text('Cancel'), findsOneWidget);
+  });
+
+  testWidgets('AuthScreen renders cleanly at 1.3x text scale without clipping (BUG-21)', (tester) async {
+    _setPhoneViewport(tester);
+    await tester.pumpWidget(
+      const ProviderScope(
+        key: ValueKey('auth_scale_13'),
+        child: MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(1.3)),
+            child: AuthScreen(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Staff / Customer'), findsOneWidget);
+    expect(find.text('Plant Owner (Vendor)'), findsOneWidget);
+    await tester.tap(find.text('Plant Owner (Vendor)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Email Address'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('DeliveriesScreen Quick Delivery dialog filters customers live (BUG-20)', (tester) async {
+    _setPhoneViewport(tester);
+    const customers = [
+      CustomerModel(id: 'c1', name: 'Ramesh Kirana', phone: '9876543210', address: 'Main', qrCodeId: 'q1'),
+      CustomerModel(id: 'c2', name: 'Sita Dairy', phone: '9123456789', address: 'Camp', qrCodeId: 'q2'),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('delivery_search_dialog'),
+        overrides: [
+          userRoleProvider.overrideWith((_) => UserRole.vendor),
+          customersProvider.overrideWith((_) async => customers),
+          deliveriesProvider.overrideWith((_) async => const []),
+        ],
+        child: const MaterialApp(home: DeliveriesScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Quick Delivery'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ramesh Kirana'), findsOneWidget);
+    expect(find.text('Sita Dairy'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '9123');
+    await tester.pumpAndSettle();
+    expect(find.text('Ramesh Kirana'), findsNothing);
+    expect(find.text('Sita Dairy'), findsOneWidget);
   });
 }

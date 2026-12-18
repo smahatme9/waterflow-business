@@ -134,7 +134,7 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
     String selectedPlan = AppConstants.planTrial;
     bool obscurePass = true;
     String? dialogError;
-
+    try {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -325,6 +325,14 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    } finally {
+      nameCtrl.dispose();
+      ownerCtrl.dispose();
+      phoneCtrl.dispose();
+      emailCtrl.dispose();
+      passCtrl.dispose();
+      codeCtrl.dispose();
+    }
   }
 
   Future<void> _showAppConfigDialog(AppConfigModel current) async {
@@ -332,7 +340,7 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
     final waCtrl = TextEditingController(text: current.supportWhatsApp);
     final verCtrl = TextEditingController(text: '${current.minVersionCode}');
     bool maint = current.maintenanceMode;
-
+    try {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -386,6 +394,11 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
           SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Save failed: $e')),
         );
       }
+    }
+    } finally {
+      upiCtrl.dispose();
+      waCtrl.dispose();
+      verCtrl.dispose();
     }
   }
 

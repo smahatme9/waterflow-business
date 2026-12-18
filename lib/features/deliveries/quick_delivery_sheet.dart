@@ -251,8 +251,8 @@ class _QuickDeliverySheetState extends ConsumerState<QuickDeliverySheet> {
                             ],
                             amountPaid: validPaid,
                             paymentMode: _mode,
-                            lat: widget.customer.lat,
-                            lng: widget.customer.lng,
+                            lat: widget.customer.lat ?? 0.0,
+                            lng: widget.customer.lng ?? 0.0,
                             timestamp: now.millisecondsSinceEpoch,
                           );
                           await ref.read(waterRepositoryProvider).recordDelivery(delivery);

@@ -180,6 +180,41 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     }
   }
 
+  Future<void> _confirmAndDeleteBill(BillModel bill) async {
+    if (_busyBillIds.contains(bill.id)) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Bill?'),
+        content: Text(
+          'Permanently delete the bill for "${bill.customerName}" (${bill.periodStart} to ${bill.periodEnd}, ${AppFormatters.currency(bill.totalAmount)})?',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.dangerRed),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted || _busyBillIds.contains(bill.id)) return;
+    setState(() => _busyBillIds.add(bill.id));
+    try {
+      await ref.read(waterRepositoryProvider).deleteBill(bill.id);
+      triggerRefresh(ref);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Delete failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busyBillIds.remove(bill.id));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final role = ref.watch(userRoleProvider);
@@ -276,20 +311,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                             IconButton(
                               tooltip: 'Delete Bill',
                               icon: const Icon(Icons.delete_outline, color: AppTheme.dangerRed),
-                              onPressed: isBusy
-                                  ? null
-                                  : () async {
-                                      try {
-                                        await ref.read(waterRepositoryProvider).deleteBill(b.id);
-                                        triggerRefresh(ref);
-                                      } catch (e) {
-                                        if (mounted) {
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Delete failed: $e')),
-                                          );
-                                        }
-                                      }
-                                    },
+                              onPressed: isBusy ? null : () => _confirmAndDeleteBill(b),
                             ),
                         ],
                       ),

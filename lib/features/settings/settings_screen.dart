@@ -19,7 +19,7 @@ class SettingsScreen extends ConsumerWidget {
     final addressCtrl = TextEditingController(text: existing?.address ?? '');
     final cityCtrl = TextEditingController(text: existing?.city ?? '');
     final stateCtrl = TextEditingController(text: existing?.state ?? 'Maharashtra');
-
+    try {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -89,6 +89,15 @@ class SettingsScreen extends ConsumerWidget {
           SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not save profile: $e')),
         );
       }
+    }
+    } finally {
+      nameCtrl.dispose();
+      ownerCtrl.dispose();
+      phoneCtrl.dispose();
+      upiCtrl.dispose();
+      addressCtrl.dispose();
+      cityCtrl.dispose();
+      stateCtrl.dispose();
     }
   }
 

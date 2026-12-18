@@ -13,7 +13,7 @@ class MaintenanceScreen extends ConsumerWidget {
     final descCtrl = TextEditingController();
     final costCtrl = TextEditingController();
     var category = MaintenanceCategory.plant;
-
+    try {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -70,6 +70,10 @@ class MaintenanceScreen extends ConsumerWidget {
           );
         }
       }
+    }
+    } finally {
+      descCtrl.dispose();
+      costCtrl.dispose();
     }
   }
 

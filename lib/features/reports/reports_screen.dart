@@ -26,8 +26,16 @@ class ReportsScreen extends ConsumerWidget {
             tooltip: 'Export Customers CSV',
             icon: const Icon(Icons.download),
             onPressed: () async {
-              final file = await ref.read(csvExportServiceProvider).exportCustomers(customers);
-              await Share.shareXFiles([XFile(file.path)], text: 'WaterFlow Customers CSV');
+              try {
+                final file = await ref.read(csvExportServiceProvider).exportCustomers(customers);
+                await Share.shareXFiles([XFile(file.path)], text: 'WaterFlow Customers CSV');
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Export failed: $e')),
+                  );
+                }
+              }
             },
           ),
         ],

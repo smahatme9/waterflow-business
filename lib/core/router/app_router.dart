@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/constants/app_constants.dart';
 import '../../data/models/enums.dart';
 import '../../data/repositories/providers.dart';
 import '../../features/accounting/accounting_screen.dart';
@@ -23,18 +25,144 @@ import '../../features/qr/qr_screen.dart';
 import '../../features/reports/reports_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../features/staff/staff_screen.dart';
-import '../../core/constants/app_constants.dart';
 import '../../features/subscription/app_blocked_screen.dart';
 import '../../features/subscription/subscription_locked_screen.dart';
 import '../widgets/main_shell.dart';
 
+/// Pure, testable centralized redirect logic for GoRouter (BUG-11).
+class AppRouterLogic {
+  static const Set<String> _vendorOnlyExact = {
+    '/staff',
+    '/accounting',
+    '/reports',
+    '/maintenance',
+    '/groups',
+    '/admin',
+  };
+
+  static const Set<String> _customerBlockedExact = {
+    '/staff',
+    '/groups',
+    '/qr',
+    '/maps',
+    '/inventory',
+    '/accounting',
+    '/reports',
+    '/maintenance',
+    '/customers',
+    '/customers/new',
+    '/deliveries',
+    '/admin',
+  };
+
+  static String? redirect({
+    required String location,
+    required bool onboardingDone,
+    required bool authed,
+    required UserRole role,
+    required String currentRefId,
+    required bool subActive,
+    required String? blockReason,
+  }) {
+    if (!onboardingDone) {
+      return location == '/onboarding' ? null : '/onboarding';
+    }
+
+    if (!authed) {
+      return (location == '/auth' || location == '/onboarding') ? null : '/auth';
+    }
+
+    // Master Admin is never blocked by maintenance/update or subscription gates.
+    if (role == UserRole.admin) {
+      if (location == '/auth' ||
+          location == '/onboarding' ||
+          location == '/subscription-locked' ||
+          location == '/app-blocked' ||
+          location == '/dashboard') {
+        return '/admin';
+      }
+      return null;
+    }
+
+    if (blockReason != null && blockReason.isNotEmpty) {
+      return location == '/app-blocked' ? null : '/app-blocked?reason=$blockReason';
+    }
+
+    if (!subActive) {
+      if (location == '/subscription-locked' || location == '/settings') {
+        return null;
+      }
+      return '/subscription-locked';
+    }
+
+    // Authenticated, active non-admin leaving entry/block routes.
+    if (location == '/auth' ||
+        location == '/onboarding' ||
+        location == '/subscription-locked' ||
+        location == '/app-blocked') {
+      return '/dashboard';
+    }
+
+    // Customer role guards: restrict to own profile/card, dashboard, orders, billing, settings.
+    if (role == UserRole.customer) {
+      if (_customerBlockedExact.contains(location) ||
+          location.startsWith('/customers/edit/') ||
+          location.startsWith('/v/') ||
+          location.startsWith('/alarm/')) {
+        return '/dashboard';
+      }
+      if (location.startsWith('/c/')) {
+        final targetId = location.substring('/c/'.length).split('/').first;
+        if (currentRefId.isEmpty || targetId != currentRefId) {
+          return '/dashboard';
+        }
+      } else if (location.startsWith('/customers/')) {
+        final targetId = location.substring('/customers/'.length).split('/').first;
+        if (currentRefId.isEmpty || targetId != currentRefId) {
+          return '/dashboard';
+        }
+      }
+      return null;
+    }
+
+    // Staff role guards: block vendor-only admin/finance screens.
+    if (role == UserRole.staff) {
+      if (_vendorOnlyExact.contains(location) || location.startsWith('/customers/edit/')) {
+        return '/dashboard';
+      }
+    }
+
+    // Vendor cannot access Master Admin panel.
+    if (role == UserRole.vendor && location == '/admin') {
+      return '/dashboard';
+    }
+
+    return null;
+  }
+}
+
+class _RouterRefreshNotifier extends ChangeNotifier {
+  void refresh() => notifyListeners();
+}
+
 final appRouterProvider = Provider<GoRouter>((ref) {
-  final onboardingDone = ref.watch(onboardingDoneProvider);
-  final authed = ref.watch(isAuthenticatedProvider);
-  final role = ref.watch(userRoleProvider);
-  final subActive = ref.watch(subscriptionActiveProvider);
+  final refreshNotifier = _RouterRefreshNotifier();
+
+  // Listen to auth/config/role changes WITHOUT recreating GoRouter.
+  // Recreating GoRouter on every triggerRefresh(ref) previously kicked users back to /dashboard.
+  ref.listen(onboardingDoneProvider, (_, __) => refreshNotifier.refresh());
+  ref.listen(isAuthenticatedProvider, (_, __) => refreshNotifier.refresh());
+  ref.listen(userRoleProvider, (_, __) => refreshNotifier.refresh());
+  ref.listen(currentRefIdProvider, (_, __) => refreshNotifier.refresh());
+  ref.listen(subscriptionActiveProvider, (_, __) => refreshNotifier.refresh());
+  ref.listen(appConfigProvider, (_, __) => refreshNotifier.refresh());
+
+  final onboardingDone = ref.read(onboardingDoneProvider);
+  final authed = ref.read(isAuthenticatedProvider);
+  final role = ref.read(userRoleProvider);
+  final subActive = ref.read(subscriptionActiveProvider);
   final blockReason = (authed && role != UserRole.admin)
-      ? ref.watch(appConfigProvider).valueOrNull?.blockReasonFor(
+      ? ref.read(appConfigProvider).valueOrNull?.blockReasonFor(
             role: role,
             currentVersionCode: AppConstants.appVersionCode,
           )
@@ -55,8 +183,32 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     initial = '/dashboard';
   }
 
-  return GoRouter(
+  final router = GoRouter(
     initialLocation: initial,
+    refreshListenable: refreshNotifier,
+    redirect: (context, state) {
+      final liveOnboarding = ref.read(onboardingDoneProvider);
+      final liveAuthed = ref.read(isAuthenticatedProvider);
+      final liveRole = ref.read(userRoleProvider);
+      final liveRefId = ref.read(currentRefIdProvider);
+      final liveSubActive = ref.read(subscriptionActiveProvider);
+      final liveBlockReason = (liveAuthed && liveRole != UserRole.admin)
+          ? ref.read(appConfigProvider).valueOrNull?.blockReasonFor(
+                role: liveRole,
+                currentVersionCode: AppConstants.appVersionCode,
+              )
+          : null;
+
+      return AppRouterLogic.redirect(
+        location: state.matchedLocation,
+        onboardingDone: liveOnboarding,
+        authed: liveAuthed,
+        role: liveRole,
+        currentRefId: liveRefId,
+        subActive: liveSubActive,
+        blockReason: liveBlockReason,
+      );
+    },
     routes: [
       GoRoute(path: '/onboarding', builder: (_, __) => const OnboardingScreen()),
       GoRoute(path: '/auth', builder: (_, __) => const AuthScreen()),
@@ -106,4 +258,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/settings', builder: (_, __) => const SettingsScreen()),
     ],
   );
+
+  ref.onDispose(() {
+    refreshNotifier.dispose();
+    router.dispose();
+  });
+
+  return router;
 });

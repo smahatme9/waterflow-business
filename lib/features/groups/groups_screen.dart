@@ -11,6 +11,7 @@ class GroupsScreen extends ConsumerWidget {
     final nameCtrl = TextEditingController();
     final areaCtrl = TextEditingController();
     final rateCtrl = TextEditingController(text: '30');
+    try {
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -51,6 +52,11 @@ class GroupsScreen extends ConsumerWidget {
           );
         }
       }
+    }
+    } finally {
+      nameCtrl.dispose();
+      areaCtrl.dispose();
+      rateCtrl.dispose();
     }
   }
 

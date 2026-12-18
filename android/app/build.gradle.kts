@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -5,6 +7,20 @@ plugins {
     // Uncomment after adding android/app/google-services.json:
     id("com.google.gms.google-services")
 }
+
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+
+val mapsApiKey: String = (
+    localProps.getProperty("MAPS_API_KEY")
+        ?: project.findProperty("MAPS_API_KEY")?.toString()
+        ?: System.getenv("MAPS_API_KEY")
+        ?: ""
+).trim()
 
 android {
     namespace = "com.waterflow.business"
@@ -28,6 +44,7 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         multiDexEnabled = true
+        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
     }
 
     buildTypes {

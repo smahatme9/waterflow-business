@@ -379,14 +379,17 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   ],
                 ),
                 const SizedBox(height: 16),
-                SizedBox(
-                  height: _isVendorRegister ? 530 : 310,
-                  child: TabBarView(
-                    children: [
-                      // Tab 1: Staff / Customer (Mobile + 4-Digit PIN only)
-                      SingleChildScrollView(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Column(
+                Builder(
+                  builder: (tabCtx) {
+                    final tabController = DefaultTabController.of(tabCtx);
+                    return AnimatedBuilder(
+                      animation: tabController,
+                      builder: (_, __) {
+                        if (tabController.index == 0) {
+                          // Tab 1: Staff / Customer (Mobile + 4-Digit PIN only)
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             TextField(
@@ -434,12 +437,13 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                               style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                             ),
                           ],
-                        ),
-                      ),
-                      // Tab 2: Plant Owner (Vendor)
-                      SingleChildScrollView(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Column(
+                            ),
+                          );
+                        }
+                        // Tab 2: Plant Owner (Vendor)
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             if (_isVendorRegister) ...[
@@ -521,10 +525,11 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                               ),
                             ),
                           ],
-                        ),
-                      ),
-                    ],
-                  ),
+                          ),
+                        );
+                      },
+                    );
+                  },
                 ),
                 if (_error != null) ...[
                   const SizedBox(height: 8),

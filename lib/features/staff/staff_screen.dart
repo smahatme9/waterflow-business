@@ -47,7 +47,7 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
       text: (existing?.pin.length == 4) ? existing!.pin : _generatePin(),
     );
     String? dialogError;
-
+    try {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -223,6 +223,12 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    } finally {
+      nameCtrl.dispose();
+      phoneCtrl.dispose();
+      vehicleCtrl.dispose();
+      pinCtrl.dispose();
+    }
   }
 
   Future<void> _toggleActive(StaffModel s, bool active) async {
@@ -246,6 +252,25 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
   }
 
   Future<void> _deleteStaff(StaffModel s) async {
+    if (_busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Staff?'),
+        content: Text(
+          'Permanently delete staff "${s.name}" (${s.phone}) and disable their login profile?',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.dangerRed),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted || _busy) return;
     setState(() => _busy = true);
     try {
       final repo = ref.read(waterRepositoryProvider);
@@ -351,6 +376,7 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                           label: const Text('Share Login'),
                         ),
                         IconButton(
+                          tooltip: 'Delete Staff',
                           icon: const Icon(Icons.delete_outline, size: 20),
                           onPressed: _busy ? null : () => _deleteStaff(s),
                         ),
