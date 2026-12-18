@@ -343,6 +343,7 @@ void main() {
         items: [DeliveryItem(productId: 'jar_20l', productName: '20L Jar', delivered: 3, emptyReturned: 2, rate: 30)],
         amountPaid: 0,
         paymentMode: PaymentMode.credit,
+        timestamp: 1000,
       );
       const dOut = DeliveryModel(
         id: 'd2',
@@ -353,6 +354,7 @@ void main() {
         items: [DeliveryItem(productId: 'jar_20l', productName: '20L Jar', delivered: 2, emptyReturned: 2, rate: 30)],
         amountPaid: 0,
         paymentMode: PaymentMode.credit,
+        timestamp: 900,
       );
       final filtered = BalanceCalculator.deliveriesForBillPeriod([dIn, dOut], bill);
       expect(filtered.map((d) => d.id).toList(), ['d1']);
