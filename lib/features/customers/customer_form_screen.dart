@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/india_locations.dart';
+import '../../core/utils/phone_validator.dart';
 import '../../data/models/customer_model.dart';
 import '../../data/models/enums.dart';
 import '../../data/repositories/providers.dart';
@@ -129,9 +130,29 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
       });
 
       final pin = _pinCtrl.text.trim().length == 4 ? _pinCtrl.text.trim() : _generatePin();
-      final rawDigits = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
-      final digits = rawDigits.length > 10 ? rawDigits.substring(rawDigits.length - 10) : rawDigits;
+      final phoneInput = _existing != null ? _existing!.phone : _phoneCtrl.text;
+      final digits = PhoneValidator.last10Digits(phoneInput);
       final effectiveActive = _isActive && _loginEnabled;
+
+      // Plant-wide duplicate mobile check across BOTH staff and customers (BUG-08)
+      if (_existing == null && digits.length == 10) {
+        final repo = ref.read(waterRepositoryProvider);
+        final staffList = await repo.getStaff();
+        final customerList = await repo.getCustomers();
+        final dupError = PhoneValidator.findPlantDuplicate(
+          phone: digits,
+          staffList: staffList,
+          customerList: customerList,
+        );
+        if (dupError != null) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(backgroundColor: AppTheme.dangerRed, content: Text(dupError)),
+            );
+          }
+          return;
+        }
+      }
 
       String authUid = _existing?.authUid ?? '';
       if (digits.length == 10) {
@@ -156,7 +177,7 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
       final model = CustomerModel(
         id: id,
         name: _nameCtrl.text.trim(),
-        phone: digits.length == 10 ? digits : _phoneCtrl.text.trim(),
+        phone: digits.length == 10 ? digits : phoneInput.trim(),
         address: _addressCtrl.text.trim(),
         state: _state,
         city: _city,
@@ -230,7 +251,11 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                 TextFormField(
                   controller: _phoneCtrl,
                   keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(labelText: 'Phone Number *'),
+                  enabled: _existing == null,
+                  decoration: InputDecoration(
+                    labelText: 'Phone Number *',
+                    helperText: _existing != null ? 'Mobile number is tied to login' : null,
+                  ),
                   validator: (v) => (v == null || v.replaceAll(RegExp(r'\D'), '').length < 10)
                       ? 'Enter a valid phone number'
                       : null,

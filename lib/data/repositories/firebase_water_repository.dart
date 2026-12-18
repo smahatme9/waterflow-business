@@ -156,17 +156,83 @@ class FirebaseWaterRepository implements WaterRepository {
   Future<void> saveVendorById(VendorModel vendor) =>
       _db.ref('vendors/${vendor.id}').set(vendor.toJson()).timeout(_timeout);
 
+  /// All RTDB root subtrees scoped by `$vendorId` that must be purged when
+  /// Master Admin deletes a vendor.
+  static const List<String> vendorSubtrees = [
+    'vendors',
+    'products',
+    'groups',
+    'staff',
+    'customers',
+    'deliveries',
+    'customerDeliveries',
+    'orders',
+    'bills',
+    'expenses',
+    'maintenance',
+    'vehicleLoads',
+  ];
+
+  /// Builds one atomic multi-path update map that deletes all vendor data
+  /// subtrees, every linked `users/{uid}` profile, and optionally `usedPhones`.
+  static Map<String, Object?> vendorCascadeDeleteUpdates({
+    required String targetVendorId,
+    Iterable<String> userUids = const [],
+    String? normalizedPhone,
+  }) {
+    final updates = <String, Object?>{};
+    for (final tree in vendorSubtrees) {
+      updates['$tree/$targetVendorId'] = null;
+    }
+    final allUids = <String>{
+      targetVendorId,
+      ...userUids.map((u) => u.trim()).where((u) => u.isNotEmpty),
+    };
+    for (final uid in allUids) {
+      updates['users/$uid'] = null;
+    }
+    if (normalizedPhone != null && normalizedPhone.trim().isNotEmpty) {
+      updates['usedPhones/${normalizedPhone.trim()}'] = null;
+    }
+    return updates;
+  }
+
+  /// Extracts non-empty `authUid` values from a raw `staff/{vid}` or
+  /// `customers/{vid}` snapshot map.
+  static Set<String> extractAuthUids(Object? rawMap) {
+    final uids = <String>{};
+    if (rawMap is! Map) return uids;
+    for (final entry in rawMap.values) {
+      if (entry is Map) {
+        final uid = (entry['authUid'] ?? '').toString().trim();
+        if (uid.isNotEmpty) uids.add(uid);
+      }
+    }
+    return uids;
+  }
+
   @override
   Future<void> deleteVendor(String targetVendorId, {String? normalizedPhone}) async {
-    await _db.ref('vendors/$targetVendorId').remove().timeout(_timeout);
+    final linkedUids = <String>{};
     try {
-      await _db.ref('users/$targetVendorId').remove().timeout(_timeout);
+      final staffSnap = await _get(_db.ref('staff/$targetVendorId'));
+      if (staffSnap.exists) {
+        linkedUids.addAll(extractAuthUids(staffSnap.value));
+      }
     } catch (_) {}
-    if (normalizedPhone != null && normalizedPhone.isNotEmpty) {
-      try {
-        await _db.ref('usedPhones/$normalizedPhone').remove().timeout(_timeout);
-      } catch (_) {}
-    }
+    try {
+      final custSnap = await _get(_db.ref('customers/$targetVendorId'));
+      if (custSnap.exists) {
+        linkedUids.addAll(extractAuthUids(custSnap.value));
+      }
+    } catch (_) {}
+
+    final updates = vendorCascadeDeleteUpdates(
+      targetVendorId: targetVendorId,
+      userUids: linkedUids,
+      normalizedPhone: normalizedPhone,
+    );
+    await _db.ref().update(updates).timeout(_timeout);
   }
 
   @override
@@ -180,6 +246,13 @@ class FirebaseWaterRepository implements WaterRepository {
       }
     } catch (_) {}
     return null;
+  }
+
+  @override
+  Future<VendorModel?> getVendorOrNull() async {
+    final snap = await _get(_db.ref('vendors/$vendorId'));
+    if (!snap.exists || snap.value is! Map) return null;
+    return VendorModel.fromJson(vendorId, snap.value as Map<dynamic, dynamic>);
   }
 
   @override

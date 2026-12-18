@@ -129,7 +129,19 @@ class DemoWaterRepository implements WaterRepository {
   @override
   Future<void> deleteVendor(String targetVendorId, {String? normalizedPhone}) async {
     _vendors.removeWhere((v) => v.id == targetVendorId);
-    _users.remove(targetVendorId);
+    _users.removeWhere((uid, profile) => uid == targetVendorId || profile.vendorId == targetVendorId);
+    if (targetVendorId == vendorId) {
+      _products.clear();
+      _groups.clear();
+      _staff.clear();
+      _customers.clear();
+      _deliveries.clear();
+      _orders.clear();
+      _bills.clear();
+      _expenses.clear();
+      _maintenance.clear();
+      _vehicleLoads.clear();
+    }
     if (normalizedPhone != null && normalizedPhone.isNotEmpty) {
       _usedPhones.remove(normalizedPhone);
     }
@@ -146,6 +158,13 @@ class DemoWaterRepository implements WaterRepository {
 
   @override
   Future<VendorModel> getVendor() async => _vendor;
+
+  @override
+  Future<VendorModel?> getVendorOrNull() async {
+    final idx = _vendors.indexWhere((v) => v.id == vendorId);
+    if (idx < 0) return null;
+    return _vendors[idx];
+  }
 
   @override
   Future<void> saveVendor(VendorModel vendor) async {

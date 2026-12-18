@@ -2,6 +2,7 @@ class AppConstants {
   AppConstants._();
 
   static const String appName = 'WaterFlow Business';
+  static const int appVersionCode = int.fromEnvironment('APP_VERSION_CODE', defaultValue: 1);
   static const String billShareChannel = 'waterapp/bill_share';
   static const String alarmScreenChannel = 'waterapp/alarm_screen';
   static const String alarmChannelId = 'order_alarm_channel';

@@ -87,7 +87,7 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Remove Vendor?'),
         content: Text(
-          'Delete "${v.businessName}" (${v.plantCode.isNotEmpty ? v.plantCode : v.id}) from the vendor list? This also removes their user profile and releases their trial phone record.',
+          'Permanently delete "${v.businessName}" (${v.plantCode.isNotEmpty ? v.plantCode : v.id}) and all plant data (staff, customers, deliveries, orders, bills, expenses, inventory) plus linked login profiles? Note: Firebase Auth login accounts themselves must be removed manually or via Cloud Function.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
@@ -411,7 +411,7 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
       if (!matchesQuery) return false;
       switch (_filter) {
         case 'Active':
-          return v.isActive && !v.isExpired && v.plan != AppConstants.planTrial;
+          return v.isActive && !v.isExpired;
         case 'Trial':
           return v.isActive && !v.isExpired && v.plan == AppConstants.planTrial;
         case 'Expired':
@@ -484,7 +484,7 @@ class _MasterAdminScreenState extends ConsumerState<MasterAdminScreen> {
               physics: const NeverScrollableScrollPhysics(),
               children: [
                 _AdminKpi(label: 'Total Vendors', value: '$total', color: AppTheme.primaryBlue),
-                _AdminKpi(label: 'Active', value: '$activeCount', color: Colors.green.shade700),
+                _AdminKpi(label: 'Active (Paid + Trial)', value: '$activeCount', color: Colors.green.shade700),
                 _AdminKpi(label: 'Trial', value: '$trialCount', color: Colors.orange.shade800),
                 _AdminKpi(label: 'Expiring ≤7d', value: '$expiringSoonCount', color: Colors.amber.shade900),
               ],

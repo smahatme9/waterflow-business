@@ -23,6 +23,8 @@ import '../../features/qr/qr_screen.dart';
 import '../../features/reports/reports_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../features/staff/staff_screen.dart';
+import '../../core/constants/app_constants.dart';
+import '../../features/subscription/app_blocked_screen.dart';
 import '../../features/subscription/subscription_locked_screen.dart';
 import '../widgets/main_shell.dart';
 
@@ -31,6 +33,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   final authed = ref.watch(isAuthenticatedProvider);
   final role = ref.watch(userRoleProvider);
   final subActive = ref.watch(subscriptionActiveProvider);
+  final blockReason = (authed && role != UserRole.admin)
+      ? ref.watch(appConfigProvider).valueOrNull?.blockReasonFor(
+            role: role,
+            currentVersionCode: AppConstants.appVersionCode,
+          )
+      : null;
 
   String initial;
   if (!onboardingDone) {
@@ -39,6 +47,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     initial = '/auth';
   } else if (role == UserRole.admin) {
     initial = '/admin';
+  } else if (blockReason != null) {
+    initial = '/app-blocked?reason=$blockReason';
   } else if (!subActive) {
     initial = '/subscription-locked';
   } else {
@@ -51,6 +61,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/onboarding', builder: (_, __) => const OnboardingScreen()),
       GoRoute(path: '/auth', builder: (_, __) => const AuthScreen()),
       GoRoute(path: '/admin', builder: (_, __) => const MasterAdminScreen()),
+      GoRoute(
+        path: '/app-blocked',
+        builder: (_, state) => AppBlockedScreen(reason: state.uri.queryParameters['reason'] ?? 'maintenance'),
+      ),
       GoRoute(path: '/subscription-locked', builder: (_, __) => const SubscriptionLockedScreen()),
       GoRoute(path: '/v/:vendorId', builder: (_, __) => const DashboardScreen()),
       GoRoute(path: '/c/:customerId', builder: (_, state) => CustomerDetailScreen(customerId: state.pathParameters['customerId'] ?? '')),

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/phone_validator.dart';
 import '../../data/models/enums.dart';
 import '../../data/models/staff_model.dart';
 import '../../data/repositories/providers.dart';
@@ -124,6 +125,17 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                   setLocal(() => dialogError = 'PIN must be exactly 4 digits.');
                   return;
                 }
+                if (existing == null) {
+                  final dupError = PhoneValidator.findPlantDuplicate(
+                    phone: digits,
+                    staffList: ref.read(staffProvider).valueOrNull ?? [],
+                    customerList: ref.read(customersProvider).valueOrNull ?? [],
+                  );
+                  if (dupError != null) {
+                    setLocal(() => dialogError = dupError);
+                    return;
+                  }
+                }
                 Navigator.pop(ctx, true);
               },
               child: const Text('Save'),
@@ -145,6 +157,26 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
 
     setState(() => _busy = true);
     try {
+      // Fresh repo check before provisioning new staff (BUG-08)
+      if (existing == null) {
+        final repo = ref.read(waterRepositoryProvider);
+        final staffList = await repo.getStaff();
+        final customerList = await repo.getCustomers();
+        final dupError = PhoneValidator.findPlantDuplicate(
+          phone: digits,
+          staffList: staffList,
+          customerList: customerList,
+        );
+        if (dupError != null) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(backgroundColor: AppTheme.dangerRed, content: Text(dupError)),
+            );
+          }
+          return;
+        }
+      }
+
       final authUid = await ref.read(accountProvisionServiceProvider).provisionStaffOrCustomer(
             role: UserRole.staff,
             vendorId: vendorId,

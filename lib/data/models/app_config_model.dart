@@ -1,3 +1,5 @@
+import 'enums.dart';
+
 class AppConfigModel {
   final String upiId;
   final String supportWhatsApp;
@@ -23,6 +25,18 @@ class AppConfigModel {
       minVersionCode: minVersionCode ?? this.minVersionCode,
       maintenanceMode: maintenanceMode ?? this.maintenanceMode,
     );
+  }
+
+  /// Returns `'maintenance'` or `'update'` when a non-admin user should be
+  /// blocked, or `null` when access is allowed. Admin is never blocked.
+  String? blockReasonFor({
+    required UserRole role,
+    required int currentVersionCode,
+  }) {
+    if (role == UserRole.admin) return null;
+    if (maintenanceMode) return 'maintenance';
+    if (minVersionCode > currentVersionCode) return 'update';
+    return null;
   }
 
   Map<String, dynamic> toJson() => {

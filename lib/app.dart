@@ -7,6 +7,7 @@ import 'core/router/app_router.dart';
 import 'core/services/account_provision_service.dart';
 import 'core/theme/app_theme.dart';
 import 'data/models/enums.dart';
+import 'features/subscription/app_blocked_screen.dart';
 import 'data/repositories/providers.dart';
 
 class WaterFlowApp extends ConsumerStatefulWidget {
@@ -83,8 +84,15 @@ class _WaterFlowAppState extends ConsumerState<WaterFlowApp> with WidgetsBinding
         ref.read(userRoleProvider.notifier).state = profile.role;
       }
 
-      final vendor = await ref.read(waterRepositoryProvider).getVendor();
+      // Refresh app config so maintenance / minVersionCode changes take effect.
+      ref.invalidate(appConfigProvider);
+
+      final vendor = await ref.read(waterRepositoryProvider).getVendorOrNull();
       if (!mounted) return;
+      if (vendor == null) {
+        await AccountProvisionService.signOutAndClearSession(ref);
+        return;
+      }
       final subValid = vendor.isSubscriptionValid;
 
       final prefs = await SharedPreferences.getInstance();
@@ -114,12 +122,27 @@ class _WaterFlowAppState extends ConsumerState<WaterFlowApp> with WidgetsBinding
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(appRouterProvider);
+    final authed = ref.watch(isAuthenticatedProvider);
+    final role = ref.watch(userRoleProvider);
+    final blockReason = (authed && role != UserRole.admin)
+        ? ref.watch(appConfigProvider).valueOrNull?.blockReasonFor(
+              role: role,
+              currentVersionCode: AppConstants.appVersionCode,
+            )
+        : null;
+
     return MaterialApp.router(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       routerConfig: router,
+      builder: (context, child) {
+        if (blockReason != null) {
+          return AppBlockedScreen(reason: blockReason);
+        }
+        return child ?? const SizedBox.shrink();
+      },
     );
   }
 }

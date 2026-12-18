@@ -33,6 +33,7 @@ abstract class WaterRepository {
   Future<VendorModel?> findVendorByPlantCode(String plantCode);
 
   Future<VendorModel> getVendor();
+  Future<VendorModel?> getVendorOrNull();
   Future<void> saveVendor(VendorModel vendor);
 
   Future<List<ProductModel>> getProducts();

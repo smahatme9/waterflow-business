@@ -120,9 +120,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         return;
       }
 
-      // Check vendor subscription status
+      // Check vendor existence and subscription status (BUG-05)
       ref.read(activeVendorIdProvider.notifier).state = profile.vendorId;
-      final vendor = await ref.read(waterRepositoryProvider).getVendor();
+      final vendor = await ref.read(waterRepositoryProvider).getVendorOrNull();
+      if (vendor == null) {
+        await FirebaseAuth.instance.signOut();
+        setState(() => _error = 'Account removed or inactive.');
+        return;
+      }
       final subValid = vendor.isSubscriptionValid;
 
       await _cacheSession(
@@ -220,75 +225,98 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         }
       }
 
-      // 2. Trial anti-abuse check on signup
+      // 2. Trial anti-abuse check on signup with rollback on failure (BUG-13)
       if (_isVendorRegister) {
         final normalized = AppFormatters.normalizePhone(phoneDigits);
-        final used = await repo.isPhoneUsedForTrial(normalized);
-        if (used) {
+        bool trialPhoneClaimed = false;
+        try {
+          final used = await repo.isPhoneUsedForTrial(normalized);
+          if (used) {
+            await user.delete().catchError((_) {});
+            await auth.signOut().catchError((_) {});
+            setState(() => _error = 'This mobile number has already claimed the 1-month free trial.');
+            return;
+          }
+
+          final now = DateTime.now().millisecondsSinceEpoch;
+          final expiresAt = now + const Duration(days: AppConstants.trialDays).inMilliseconds;
+          final code = 'WF${now % 900 + 100}';
+          final vendor = VendorModel(
+            id: user.uid,
+            businessName: plantName,
+            ownerName: ownerName.isNotEmpty ? ownerName : plantName,
+            phone: '+91$phoneDigits',
+            email: email,
+            plantCode: code,
+            upiId: '',
+            address: '',
+            state: 'Maharashtra',
+            city: '',
+            plan: AppConstants.planTrial,
+            isActive: true,
+            subscriptionStatus: 'active',
+            startedAt: now,
+            expiresAt: expiresAt,
+            createdAt: now,
+          );
+
+          ref.read(activeVendorIdProvider.notifier).state = user.uid;
+          await ref.read(waterRepositoryProvider).saveVendor(vendor);
+          await ref.read(waterRepositoryProvider).saveUserProfile(
+                UserProfileModel(
+                  uid: user.uid,
+                  role: UserRole.vendor,
+                  vendorId: user.uid,
+                  phone: '+91$phoneDigits',
+                  active: true,
+                ),
+              );
+          // Claim trial phone only after vendor & user profile writes succeed.
+          await repo.claimTrialPhone(normalized);
+          trialPhoneClaimed = true;
+
+          await _cacheSession(
+            role: UserRole.vendor,
+            vendorId: user.uid,
+            refId: '',
+            plantCode: code,
+            subActive: true,
+            subExpiresAt: expiresAt,
+          );
+          if (mounted) context.go('/dashboard');
+          return;
+        } catch (e) {
+          if (trialPhoneClaimed) {
+            await repo.releaseTrialPhone(normalized).catchError((_) {});
+          }
           await user.delete().catchError((_) {});
           await auth.signOut().catchError((_) {});
-          setState(() => _error = 'This mobile number has already claimed the 1-month free trial.');
+          setState(() => _error = 'Account setup failed due to a connection error. Please try signing up again.');
           return;
         }
-        await repo.claimTrialPhone(normalized);
-
-        final now = DateTime.now().millisecondsSinceEpoch;
-        final expiresAt = now + const Duration(days: AppConstants.trialDays).inMilliseconds;
-        final code = 'WF${now % 900 + 100}';
-        final vendor = VendorModel(
-          id: user.uid,
-          businessName: plantName,
-          ownerName: ownerName.isNotEmpty ? ownerName : plantName,
-          phone: '+91$phoneDigits',
-          email: email,
-          plantCode: code,
-          upiId: '',
-          address: '',
-          state: 'Maharashtra',
-          city: '',
-          plan: AppConstants.planTrial,
-          isActive: true,
-          subscriptionStatus: 'active',
-          startedAt: now,
-          expiresAt: expiresAt,
-          createdAt: now,
-        );
-
-        ref.read(activeVendorIdProvider.notifier).state = user.uid;
-        await ref.read(waterRepositoryProvider).saveVendor(vendor);
-        await ref.read(waterRepositoryProvider).saveUserProfile(
-              UserProfileModel(
-                uid: user.uid,
-                role: UserRole.vendor,
-                vendorId: user.uid,
-                phone: '+91$phoneDigits',
-                active: true,
-              ),
-            );
-
-        await _cacheSession(
-          role: UserRole.vendor,
-          vendorId: user.uid,
-          refId: '',
-          plantCode: code,
-          subActive: true,
-          subExpiresAt: expiresAt,
-        );
-        if (mounted) context.go('/dashboard');
-        return;
       }
 
-      // 3. Existing vendor sign-in: check `users/{uid}` and `vendors/{vendorId}`
+      // 3. Existing vendor sign-in: check `users/{uid}` and `vendors/{vendorId}` (BUG-05)
       final profile = await repo.getUserProfile(user.uid);
-      if (profile != null && !profile.active) {
+      if (profile == null) {
+        await auth.signOut();
+        setState(() => _error = 'Account removed or inactive.');
+        return;
+      }
+      if (!profile.active) {
         await auth.signOut();
         setState(() => _error = 'Your account has been deactivated. Contact support.');
         return;
       }
-      final targetVendorId = profile?.vendorId.isNotEmpty == true ? profile!.vendorId : user.uid;
-      final role = profile?.role ?? UserRole.vendor;
+      final targetVendorId = profile.vendorId.isNotEmpty ? profile.vendorId : user.uid;
+      final role = profile.role;
       ref.read(activeVendorIdProvider.notifier).state = targetVendorId;
-      final vendor = await ref.read(waterRepositoryProvider).getVendor();
+      final vendor = await ref.read(waterRepositoryProvider).getVendorOrNull();
+      if (vendor == null) {
+        await auth.signOut();
+        setState(() => _error = 'Account removed or inactive.');
+        return;
+      }
       final subValid = vendor.isSubscriptionValid;
 
       await _cacheSession(

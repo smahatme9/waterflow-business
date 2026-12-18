@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/phone_validator.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../data/models/customer_model.dart';
 import '../../data/models/enums.dart';
@@ -29,9 +30,28 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
       if (contact == null || !mounted) return;
       final id = 'cust_${DateTime.now().millisecondsSinceEpoch}';
       final rawPhone = contact.phones.isNotEmpty ? contact.phones.first.number : '';
-      final rawDigits = rawPhone.replaceAll(RegExp(r'\D'), '');
-      final digits = rawDigits.length > 10 ? rawDigits.substring(rawDigits.length - 10) : rawDigits;
+      final digits = PhoneValidator.last10Digits(rawPhone);
       final pin = '${1000 + Random().nextInt(9000)}';
+
+      // Reject duplicates across BOTH staff and customers in this plant (BUG-08)
+      if (digits.length == 10) {
+        final repo = ref.read(waterRepositoryProvider);
+        final staffList = await repo.getStaff();
+        final customerList = await repo.getCustomers();
+        final dupError = PhoneValidator.findPlantDuplicate(
+          phone: digits,
+          staffList: staffList,
+          customerList: customerList,
+        );
+        if (dupError != null) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(backgroundColor: AppTheme.dangerRed, content: Text(dupError)),
+            );
+          }
+          return;
+        }
+      }
 
       String authUid = '';
       if (digits.length == 10) {

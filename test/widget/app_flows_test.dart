@@ -14,6 +14,7 @@ import 'package:waterflow_business/features/deliveries/quick_delivery_sheet.dart
 import 'package:waterflow_business/features/onboarding/onboarding_screen.dart';
 import 'package:waterflow_business/features/orders/orders_screen.dart';
 import 'package:waterflow_business/features/staff/staff_screen.dart';
+import 'package:waterflow_business/features/subscription/app_blocked_screen.dart';
 import 'package:waterflow_business/features/subscription/subscription_locked_screen.dart';
 
 void _setPhoneViewport(WidgetTester tester) {
@@ -58,6 +59,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Master Admin'), findsOneWidget);
     expect(find.text('Total Vendors'), findsOneWidget);
+    expect(find.text('Active (Paid + Trial)'), findsOneWidget);
     expect(find.text('App Config'), findsOneWidget);
     expect(find.text('Add Vendor'), findsOneWidget);
   });
@@ -213,5 +215,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('AppBlockedScreen shows maintenance and update messages (BUG-17)', (tester) async {
+    _setPhoneViewport(tester);
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: AppBlockedScreen(reason: 'maintenance'))),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Under Maintenance'), findsOneWidget);
+    expect(find.text('Check Again'), findsOneWidget);
+
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: AppBlockedScreen(reason: 'update'))),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Please Update the App'), findsOneWidget);
   });
 }
