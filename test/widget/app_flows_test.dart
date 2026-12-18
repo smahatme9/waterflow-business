@@ -304,6 +304,7 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
+        key: const ValueKey('cust_dashboard_blank_upi'),
         overrides: [
           userRoleProvider.overrideWith((_) => UserRole.customer),
           currentRefIdProvider.overrideWith((_) => 'cust_due'),
@@ -326,6 +327,7 @@ void main() {
     );
     await tester.pumpWidget(
       ProviderScope(
+        key: const ValueKey('cust_dashboard_advance_credit'),
         overrides: [
           userRoleProvider.overrideWith((_) => UserRole.customer),
           currentRefIdProvider.overrideWith((_) => 'cust_adv'),
@@ -344,6 +346,7 @@ void main() {
     _setPhoneViewport(tester);
     await tester.pumpWidget(
       ProviderScope(
+        key: const ValueKey('inventory_vendor'),
         overrides: [userRoleProvider.overrideWith((_) => UserRole.vendor)],
         child: const MaterialApp(home: InventoryScreen()),
       ),
@@ -353,6 +356,7 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
+        key: const ValueKey('inventory_staff'),
         overrides: [userRoleProvider.overrideWith((_) => UserRole.staff)],
         child: const MaterialApp(home: InventoryScreen()),
       ),

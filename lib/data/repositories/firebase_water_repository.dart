@@ -77,7 +77,7 @@ class FirebaseWaterRepository implements WaterRepository {
         : const <dynamic, dynamic>{};
     final balances = <String, int>{
       for (final e in rawBalances.entries)
-        e.key.toString(): (e.value as num?)?.toInt() ?? 0,
+        e.key.toString(): e.value is num ? (e.value as num).toInt() : (int.tryParse('${e.value ?? ''}') ?? 0),
     };
     for (final item in delivery.items) {
       final cur = balances[item.productId] ?? 0;

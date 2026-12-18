@@ -118,8 +118,12 @@ class CustomerModel {
       qrCodeId: (json['qrCodeId'] ?? 'WF-$id').toString(),
       dueAmount: (json['dueAmount'] as num?)?.toDouble() ?? 0.0,
       isActive: (json['isActive'] as bool?) ?? true,
-      jarBalances: rawBalances.map((k, v) => MapEntry(k.toString(), (v as num?)?.toInt() ?? 0)),
-      customRates: rawRates.map((k, v) => MapEntry(k.toString(), (v as num?)?.toDouble() ?? 0.0)),
+      jarBalances: rawBalances.map(
+        (k, v) => MapEntry(k.toString(), v is num ? v.toInt() : (int.tryParse('${v ?? ''}') ?? 0)),
+      ),
+      customRates: rawRates.map(
+        (k, v) => MapEntry(k.toString(), v is num ? v.toDouble() : (double.tryParse('${v ?? ''}') ?? 0.0)),
+      ),
       pin: (json['pin'] ?? '').toString(),
       loginEnabled: (json['loginEnabled'] as bool?) ?? true,
       authUid: (json['authUid'] ?? '').toString(),
