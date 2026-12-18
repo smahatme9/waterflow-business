@@ -23,7 +23,30 @@ class FirebaseWaterRepository implements WaterRepository {
   FirebaseWaterRepository({
     required this.vendorId,
     FirebaseDatabase? database,
+    this.customerScopedReads = false,
   }) : _db = database ?? _defaultDatabase();
+
+  /// True when the signed-in user is a Customer. Customers are not allowed to
+  /// read the plant-wide `deliveries/{vendorId}` tree, so their delivery reads
+  /// go to their own mirror `customerDeliveries/{vendorId}/{customerId}`.
+  final bool customerScopedReads;
+
+  /// Database paths -> values for one atomic multi-path update that writes (or,
+  /// with [remove], deletes) a delivery and its per-customer mirror together.
+  static Map<String, Object?> deliveryMirrorUpdates(
+    String vendorId,
+    DeliveryModel delivery, {
+    bool remove = false,
+  }) {
+    final value = remove ? null : delivery.toJson();
+    final updates = <String, Object?>{
+      'deliveries/$vendorId/${delivery.dateKey}/${delivery.id}': value,
+    };
+    if (delivery.customerId.trim().isNotEmpty) {
+      updates['customerDeliveries/$vendorId/${delivery.customerId}/${delivery.dateKey}/${delivery.id}'] = value;
+    }
+    return updates;
+  }
 
   static const _configuredDbUrl = String.fromEnvironment('RTDB_URL');
   static const _timeout = Duration(seconds: 12);
@@ -268,7 +291,15 @@ class FirebaseWaterRepository implements WaterRepository {
 
   @override
   Future<List<DeliveryModel>> getDeliveries({String? dateKey, String? customerId}) async {
-    final ref = dateKey != null ? _node('deliveries').child(dateKey) : _node('deliveries');
+    final DatabaseReference base;
+    if (customerScopedReads) {
+      // Customers can only read their own mirror (see database.rules.json).
+      if (customerId == null || customerId.trim().isEmpty) return [];
+      base = _db.ref('customerDeliveries/$vendorId/$customerId');
+    } else {
+      base = _node('deliveries');
+    }
+    final ref = dateKey != null ? base.child(dateKey) : base;
     final snap = await _get(ref);
     if (!snap.exists || snap.value is! Map) return [];
     final results = <DeliveryModel>[];
@@ -300,7 +331,7 @@ class FirebaseWaterRepository implements WaterRepository {
 
   @override
   Future<void> recordDelivery(DeliveryModel delivery) async {
-    await _node('deliveries').child(delivery.dateKey).child(delivery.id).set(delivery.toJson()).timeout(_timeout);
+    await _db.ref().update(deliveryMirrorUpdates(vendorId, delivery)).timeout(_timeout);
     final custSnap = await _get(_node('customers').child(delivery.customerId));
     if (custSnap.exists && custSnap.value is Map) {
       final customer = CustomerModel.fromJson(delivery.customerId, custSnap.value as Map<dynamic, dynamic>);
@@ -317,7 +348,7 @@ class FirebaseWaterRepository implements WaterRepository {
 
   @override
   Future<void> deleteDelivery(DeliveryModel delivery) async {
-    await _node('deliveries').child(delivery.dateKey).child(delivery.id).remove().timeout(_timeout);
+    await _db.ref().update(deliveryMirrorUpdates(vendorId, delivery, remove: true)).timeout(_timeout);
     final custSnap = await _get(_node('customers').child(delivery.customerId));
     if (custSnap.exists && custSnap.value is Map) {
       final customer = CustomerModel.fromJson(delivery.customerId, custSnap.value as Map<dynamic, dynamic>);

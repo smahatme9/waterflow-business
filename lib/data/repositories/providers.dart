@@ -39,8 +39,12 @@ final dataRefreshProvider = StateProvider<int>((ref) => 0);
 final waterRepositoryProvider = Provider<WaterRepository>((ref) {
   final isDemo = ref.watch(demoModeProvider);
   final vendorId = ref.watch(activeVendorIdProvider);
+  final role = ref.watch(userRoleProvider);
   if (isDemo) return DemoWaterRepository();
-  return FirebaseWaterRepository(vendorId: vendorId);
+  return FirebaseWaterRepository(
+    vendorId: vendorId,
+    customerScopedReads: role == UserRole.customer,
+  );
 });
 
 final accountProvisionServiceProvider =

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
@@ -15,6 +16,41 @@ class AccountProvisionService {
   static const _configuredDbUrl = String.fromEnvironment('RTDB_URL');
   static const _authTimeout = Duration(seconds: 20);
   static const _dbTimeout = Duration(seconds: 12);
+
+  /// Shown when the mobile number already belongs to a login of another plant.
+  static const phoneInOtherPlantMessage =
+      'This mobile number is already registered with another plant. Please use a different mobile number.';
+
+  /// True when [existingProfile] (the raw `users/{uid}` value) belongs to a
+  /// plant other than [vendorId]. Such a profile must never be overwritten.
+  @visibleForTesting
+  static bool isOwnedByAnotherPlant(Object? existingProfile, String vendorId) {
+    if (existingProfile is! Map) return false;
+    final owner = (existingProfile['vendorId'] ?? '').toString();
+    return owner.isNotEmpty && owner != vendorId;
+  }
+
+  /// Reads `users/{uid}` with the signed-in Vendor/Staff session and throws if
+  /// the login already belongs to a different plant. Rules answer
+  /// `permission-denied` for a profile of another plant, which is treated the
+  /// same way (a missing profile reads as empty, never as denied).
+  Future<void> _assertNotOwnedByAnotherPlant(
+    FirebaseDatabase db,
+    String uid,
+    String vendorId,
+  ) async {
+    try {
+      final snap = await db.ref('users/$uid').get().timeout(_dbTimeout);
+      if (snap.exists && isOwnedByAnotherPlant(snap.value, vendorId)) {
+        throw Exception(phoneInOtherPlantMessage);
+      }
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        throw Exception(phoneInOtherPlantMessage);
+      }
+      rethrow;
+    }
+  }
 
   FirebaseDatabase _databaseForApp(FirebaseApp app) {
     final url = _configuredDbUrl.isNotEmpty
@@ -98,6 +134,7 @@ class AccountProvisionService {
     try {
       final secondaryAuth = FirebaseAuth.instanceFor(app: secondaryApp);
       User? user;
+      var shouldUpdatePassword = false;
 
       try {
         final cred = await secondaryAuth
@@ -108,17 +145,14 @@ class AccountProvisionService {
         if (e.code == 'email-already-in-use') {
           // Account already exists for this phone number.
           // Try signing in with previousPin (if PIN was edited) or current pin.
-          final tryPass = (previousPin.length == 4 && previousPin != pin)
-              ? AppConstants.pinToFirebasePassword(previousPin)
-              : password;
+          final pinEdited = previousPin.length == 4 && previousPin != pin;
+          final tryPass = pinEdited ? AppConstants.pinToFirebasePassword(previousPin) : password;
           try {
             final existingCred = await secondaryAuth
                 .signInWithEmailAndPassword(email: email, password: tryPass)
                 .timeout(_authTimeout);
             user = existingCred.user;
-            if (user != null && previousPin.length == 4 && previousPin != pin) {
-              await user.updatePassword(password).timeout(_authTimeout);
-            }
+            shouldUpdatePassword = pinEdited;
           } on FirebaseAuthException {
             // Try current PIN directly in case previousPin didn't match.
             try {
@@ -141,7 +175,19 @@ class AccountProvisionService {
         throw Exception('Could not provision login account.');
       }
 
-      final db = _databaseForApp(secondaryApp);
+      // The users/{uid} profile is written with the signed-in Vendor/Staff
+      // session (not the new account's own session), because security rules
+      // forbid a Customer/Staff from writing their own role or vendorId.
+      final db = _databaseForApp(Firebase.app());
+
+      // Never take over a login that belongs to another plant, and never
+      // change its PIN before ownership is confirmed.
+      await _assertNotOwnedByAnotherPlant(db, user.uid, vendorId);
+
+      if (shouldUpdatePassword) {
+        await user.updatePassword(password).timeout(_authTimeout);
+      }
+
       final profile = UserProfileModel(
         uid: user.uid,
         role: role,
