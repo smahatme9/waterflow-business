@@ -24,6 +24,7 @@ import 'package:waterflow_business/features/customers/monthly_card_screen.dart';
 import 'package:waterflow_business/features/dashboard/dashboard_screen.dart';
 import 'package:waterflow_business/features/deliveries/quick_delivery_sheet.dart';
 import 'package:waterflow_business/features/onboarding/onboarding_screen.dart';
+import 'package:waterflow_business/features/orders/order_alarm_screen.dart';
 import 'package:waterflow_business/features/orders/orders_screen.dart';
 import 'package:waterflow_business/features/staff/staff_screen.dart';
 import 'package:waterflow_business/features/subscription/app_blocked_screen.dart';
@@ -763,7 +764,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Pay ₹999 via UPI'), findsOneWidget);
+    expect(find.text('Plant Account Not Found'), findsOneWidget);
+    expect(find.text('Pay ₹999 via UPI'), findsNothing);
 
     final checkBtn = find.text('Check Renewal Status');
     await tester.ensureVisible(checkBtn);
@@ -776,9 +778,171 @@ void main() {
     expect(find.text('Plant Account Not Found'), findsOneWidget);
     expect(find.text('Pay ₹999 via UPI'), findsNothing);
   });
+
+  testWidgets('SubscriptionLockedScreen hides UPI payment cards when vendor is blocked by Admin', (tester) async {
+    _setPhoneViewport(tester);
+    SharedPreferences.setMockInitialValues({});
+    final blockedRepo = _AdminBlockedVendorDemoRepo();
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('sub_locked_admin_blocked'),
+        overrides: [
+          waterRepositoryProvider.overrideWith((_) => blockedRepo),
+          userRoleProvider.overrideWith((_) => UserRole.vendor),
+          subscriptionActiveProvider.overrideWith((_) => false),
+        ],
+        child: const MaterialApp(home: SubscriptionLockedScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Account Suspended by Admin'), findsOneWidget);
+    expect(find.text('Contact Support on WhatsApp'), findsOneWidget);
+    expect(find.text('Pay ₹999 via UPI'), findsNothing);
+    expect(find.text('Pay ₹1,999 via UPI'), findsNothing);
+  });
+
+  testWidgets('OrderAlarmScreen Dismiss and Accept Order pop cleanly without crash', (tester) async {
+    _setPhoneViewport(tester);
+    final repo = DemoWaterRepository();
+    for (final existing in List<OrderModel>.from(await repo.getOrders())) {
+      await repo.deleteOrder(existing.id);
+    }
+    const order = OrderModel(
+      id: 'ord_alarm_1',
+      customerId: 'c1',
+      customerName: 'Anju',
+      customerPhone: '9876543210',
+      productId: 'jar_20l',
+      productName: '20L Camper Bottle',
+      quantity: 10,
+      status: OrderStatus.pending,
+      scheduledAt: 1000,
+      createdAt: 1000,
+    );
+    await repo.saveOrder(order);
+
+    final router = GoRouter(
+      initialLocation: '/orders',
+      routes: [
+        GoRoute(
+          path: '/orders',
+          builder: (_, __) => const OrdersScreen(),
+        ),
+        GoRoute(
+          path: '/alarm/:orderId',
+          builder: (_, state) => OrderAlarmScreen(
+            orderId: state.pathParameters['orderId'] ?? '',
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('order_alarm_pop_test'),
+        overrides: [
+          waterRepositoryProvider.overrideWith((_) => repo),
+          userRoleProvider.overrideWith((_) => UserRole.vendor),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Open alarm screen from pending order and tap Accept Order
+    await tester.tap(find.byTooltip('Preview Full-Screen Alarm').first);
+    await tester.pumpAndSettle();
+    expect(find.text('INCOMING WATER ORDER'), findsOneWidget);
+
+    await tester.tap(find.text('Accept Order'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final accepted = (await repo.getOrders()).firstWhere((o) => o.id == 'ord_alarm_1');
+    expect(accepted.status, OrderStatus.accepted);
+
+    // Open alarm screen again and tap Dismiss
+    await tester.tap(find.byTooltip('Preview Full-Screen Alarm').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dismiss'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final cancelled = (await repo.getOrders()).firstWhere((o) => o.id == 'ord_alarm_1');
+    expect(cancelled.status, OrderStatus.cancelled);
+  });
+
+  testWidgets('OrdersScreen hides alarm icon on delivered orders and confirms Delete Order for vendor only', (tester) async {
+    _setPhoneViewport(tester);
+    final repo = DemoWaterRepository();
+    for (final existing in List<OrderModel>.from(await repo.getOrders())) {
+      await repo.deleteOrder(existing.id);
+    }
+    const deliveredOrder = OrderModel(
+      id: 'ord_done_1',
+      customerId: 'c1',
+      customerName: 'Anju',
+      customerPhone: '9876543210',
+      productId: 'jar_20l',
+      productName: '20L Camper Bottle',
+      quantity: 10,
+      status: OrderStatus.delivered,
+      scheduledAt: 1000,
+      createdAt: 1000,
+    );
+    await repo.saveOrder(deliveredOrder);
+
+    // Staff cannot delete orders and delivered order has no alarm icon
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('orders_cleanup_staff'),
+        overrides: [
+          waterRepositoryProvider.overrideWith((_) => repo),
+          userRoleProvider.overrideWith((_) => UserRole.staff),
+        ],
+        child: const MaterialApp(home: OrdersScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Preview Full-Screen Alarm'), findsNothing);
+    expect(find.byTooltip('Delete Order'), findsNothing);
+
+    // Vendor sees Delete Order button with confirmation and can delete
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('orders_cleanup_vendor'),
+        overrides: [
+          waterRepositoryProvider.overrideWith((_) => repo),
+          userRoleProvider.overrideWith((_) => UserRole.vendor),
+        ],
+        child: const MaterialApp(home: OrdersScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Preview Full-Screen Alarm'), findsNothing);
+    expect(find.byTooltip('Delete Order'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Delete Order'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete Order?'), findsOneWidget);
+
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(await repo.getOrders(), isEmpty);
+  });
 }
 
 class _MissingVendorDemoRepo extends DemoWaterRepository {
   @override
   Future<VendorModel?> getVendorOrNull() async => null;
+}
+
+class _AdminBlockedVendorDemoRepo extends DemoWaterRepository {
+  @override
+  Future<VendorModel?> getVendorOrNull() async {
+    final v = await super.getVendor();
+    return v.copyWith(isActive: false);
+  }
 }

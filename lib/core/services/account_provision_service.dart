@@ -204,6 +204,45 @@ class AccountProvisionService {
     }
   }
 
+  /// Best-effort deletion of a Staff or Customer's Firebase Auth user using a
+  /// temporary secondary [FirebaseApp] so the signed-in Vendor is never logged
+  /// out. Prevents "Mobile number already exists with a different PIN" if the
+  /// same contact is re-added later (V9-E1a.2).
+  Future<bool> deleteStaffOrCustomerAuth({
+    required String phone,
+    required String pin,
+    bool isDemo = false,
+  }) async {
+    if (isDemo) return true;
+    final cleanPhone = phone.replaceAll(RegExp(r'\D'), '');
+    final cleanPin = pin.trim();
+    if (cleanPhone.length < 10 || cleanPin.length != 4) return false;
+
+    final email = AppConstants.staffCustomerEmail(phone: phone);
+    final password = AppConstants.pinToFirebasePassword(cleanPin);
+    final appName = 'wf_del_u_${DateTime.now().millisecondsSinceEpoch}';
+    final secondaryApp = await Firebase.initializeApp(
+      name: appName,
+      options: Firebase.app().options,
+    );
+    try {
+      final secondaryAuth = FirebaseAuth.instanceFor(app: secondaryApp);
+      final cred = await secondaryAuth
+          .signInWithEmailAndPassword(email: email, password: password)
+          .timeout(_authTimeout);
+      await cred.user?.delete().timeout(_authTimeout);
+      return true;
+    } on FirebaseAuthException {
+      return false;
+    } catch (_) {
+      return false;
+    } finally {
+      try {
+        await secondaryApp.delete();
+      } catch (_) {}
+    }
+  }
+
   /// Signs out from FirebaseAuth, clears all cached SharedPreferences keys,
   /// and resets all in-memory auth/session Riverpod providers cleanly.
   static Future<void> signOutAndClearSession(WidgetRef ref) async {

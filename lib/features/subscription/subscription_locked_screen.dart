@@ -20,6 +20,35 @@ class SubscriptionLockedScreen extends ConsumerStatefulWidget {
 class _SubscriptionLockedScreenState extends ConsumerState<SubscriptionLockedScreen> {
   bool _checking = false;
   bool _vendorNotFound = false;
+  bool _blockedByAdmin = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadVendorLockReason();
+    });
+  }
+
+  Future<void> _loadVendorLockReason() async {
+    try {
+      final vendor = await ref.read(waterRepositoryProvider).getVendorOrNull();
+      if (!mounted) return;
+      if (vendor == null) {
+        setState(() {
+          _vendorNotFound = true;
+          _blockedByAdmin = false;
+        });
+      } else {
+        setState(() {
+          _vendorNotFound = false;
+          _blockedByAdmin = !vendor.isActive;
+        });
+      }
+    } catch (_) {
+      // Keep default locked UI on offline/transient error.
+    }
+  }
 
   Future<void> _payUpi(BuildContext context, String upiId, int amount, String planName) async {
     if (upiId.trim().isEmpty) {
@@ -39,7 +68,13 @@ class _SubscriptionLockedScreenState extends ConsumerState<SubscriptionLockedScr
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
-  Future<void> _sendWhatsAppProof(BuildContext context, String supportWa, String plantCode, String vendorId) async {
+  Future<void> _sendWhatsAppSupport(
+    BuildContext context,
+    String supportWa,
+    String plantCode,
+    String vendorId, {
+    required bool isSuspended,
+  }) async {
     final cleanPhone = supportWa.replaceAll(RegExp(r'\D'), '');
     if (cleanPhone.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -47,10 +82,11 @@ class _SubscriptionLockedScreenState extends ConsumerState<SubscriptionLockedScr
       );
       return;
     }
-    final msg = Uri.encodeComponent(
-      'Hello WaterFlow Support, I want to renew my plan.\nPlant Code: ${plantCode.isNotEmpty ? plantCode : vendorId}\nI am attaching the payment screenshot.',
-    );
-    final uri = Uri.parse('https://wa.me/$cleanPhone?text=$msg');
+    final plantLabel = plantCode.isNotEmpty ? plantCode : vendorId;
+    final rawMsg = isSuspended
+        ? 'Hello WaterFlow Support, my plant account is suspended.\nPlant Code: $plantLabel\nPlease help review my account.'
+        : 'Hello WaterFlow Support, I want to renew my plan.\nPlant Code: $plantLabel\nI am attaching the payment screenshot.';
+    final uri = Uri.parse('https://wa.me/$cleanPhone?text=${Uri.encodeComponent(rawMsg)}');
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
@@ -66,7 +102,10 @@ class _SubscriptionLockedScreenState extends ConsumerState<SubscriptionLockedScr
         ref.read(subscriptionExpiresAtProvider.notifier).state = 0;
         ref.read(subscriptionActiveProvider.notifier).state = false;
         if (mounted) {
-          setState(() => _vendorNotFound = true);
+          setState(() {
+            _vendorNotFound = true;
+            _blockedByAdmin = false;
+          });
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               backgroundColor: AppTheme.dangerRed,
@@ -82,14 +121,23 @@ class _SubscriptionLockedScreenState extends ConsumerState<SubscriptionLockedScr
       await prefs.setInt(AppConstants.prefSubExpiresAt, vendor.expiresAt);
       ref.read(subscriptionExpiresAtProvider.notifier).state = vendor.expiresAt;
       ref.read(subscriptionActiveProvider.notifier).state = subValid;
-      if (mounted && _vendorNotFound) {
-        setState(() => _vendorNotFound = false);
+      if (mounted) {
+        setState(() {
+          _vendorNotFound = false;
+          _blockedByAdmin = !vendor.isActive;
+        });
       }
       if (subValid && mounted) {
         GoRouter.maybeOf(context)?.go('/dashboard');
       } else if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Subscription is still inactive. Contact support if already paid.')),
+          SnackBar(
+            content: Text(
+              !vendor.isActive
+                  ? 'Your account is suspended by Admin. Please contact support.'
+                  : 'Subscription is still inactive. Contact support if already paid.',
+            ),
+          ),
         );
       }
     } catch (e) {
@@ -124,6 +172,14 @@ class _SubscriptionLockedScreenState extends ConsumerState<SubscriptionLockedScr
       headerTitle = 'Plant Account Not Found';
       headerMessage =
           'Your water plant account could not be found or has been removed. Please sign out and contact support.';
+    } else if (_blockedByAdmin) {
+      headerIcon = Icons.block_rounded;
+      headerTitle = isVendor
+          ? 'Account Suspended by Admin'
+          : (role == UserRole.staff ? 'Access Paused' : 'Service Paused');
+      headerMessage = isVendor
+          ? 'Your WaterFlow Business plant account has been suspended by the administrator. Please contact support for assistance.'
+          : 'Your water plant owner\'s account is currently suspended. Please contact your plant owner.';
     } else if (isVendor) {
       headerIcon = Icons.lock_clock_rounded;
       headerTitle = 'Plan Expired / Renew Subscription';
@@ -162,7 +218,7 @@ class _SubscriptionLockedScreenState extends ConsumerState<SubscriptionLockedScr
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.grey.shade700),
               ),
               const SizedBox(height: 24),
-              if (isVendor && !_vendorNotFound) ...[
+              if (isVendor && !_vendorNotFound && !_blockedByAdmin) ...[
                 _PlanCard(
                   title: '4 Months Plan',
                   price: '₹999',
@@ -179,7 +235,13 @@ class _SubscriptionLockedScreenState extends ConsumerState<SubscriptionLockedScr
                 ),
                 const SizedBox(height: 16),
                 FilledButton.icon(
-                  onPressed: () => _sendWhatsAppProof(context, config?.supportWhatsApp ?? '', plantCode, vendorId),
+                  onPressed: () => _sendWhatsAppSupport(
+                    context,
+                    config?.supportWhatsApp ?? '',
+                    plantCode,
+                    vendorId,
+                    isSuspended: false,
+                  ),
                   icon: const Icon(Icons.chat),
                   label: const Text('Send Payment Screenshot on WhatsApp'),
                 ),
@@ -188,6 +250,18 @@ class _SubscriptionLockedScreenState extends ConsumerState<SubscriptionLockedScr
                   'Your plant will be reactivated promptly after payment verification.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                ),
+              ] else if (isVendor && _blockedByAdmin) ...[
+                FilledButton.icon(
+                  onPressed: () => _sendWhatsAppSupport(
+                    context,
+                    config?.supportWhatsApp ?? '',
+                    plantCode,
+                    vendorId,
+                    isSuspended: true,
+                  ),
+                  icon: const Icon(Icons.chat),
+                  label: const Text('Contact Support on WhatsApp'),
                 ),
               ],
               const SizedBox(height: 16),

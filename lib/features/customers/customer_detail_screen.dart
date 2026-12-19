@@ -45,9 +45,17 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
     setState(() => _busy = true);
     try {
       final repo = ref.read(waterRepositoryProvider);
+      final isDemo = ref.read(demoModeProvider);
       await repo.deleteCustomer(customer.id);
       if (customer.authUid.isNotEmpty) {
         await repo.deleteUserProfile(customer.authUid);
+      }
+      if (customer.pin.length == 4 && customer.phone.trim().isNotEmpty) {
+        await ref.read(accountProvisionServiceProvider).deleteStaffOrCustomerAuth(
+              phone: customer.phone,
+              pin: customer.pin,
+              isDemo: isDemo,
+            );
       }
       triggerRefresh(ref);
       if (mounted) context.pop();

@@ -336,6 +336,9 @@ class DemoWaterRepository implements WaterRepository {
   }
 
   @override
+  Future<void> deleteOrder(String orderId) async => _orders.removeWhere((o) => o.id == orderId);
+
+  @override
   Stream<OrderModel> watchNewPendingOrders({required int sinceMs}) => const Stream<OrderModel>.empty();
 
   @override

@@ -147,6 +147,37 @@ class OrdersScreen extends ConsumerWidget {
     }
   }
 
+  Future<void> _confirmAndDeleteOrder(BuildContext context, WidgetRef ref, OrderModel order) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Order?'),
+        content: Text(
+          'Permanently delete the order for "${order.customerName}" (${order.quantity}x ${order.productName})?',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.dangerRed),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await ref.read(waterRepositoryProvider).deleteOrder(order.id);
+      if (context.mounted) triggerRefresh(ref);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Delete failed: $e')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final role = ref.watch(userRoleProvider);
@@ -239,11 +270,18 @@ class OrdersScreen extends ConsumerWidget {
                                 onPressed: () => _markOrderDelivered(context, ref, o, customers),
                                 child: const Text('Mark Delivered'),
                               ),
-                            IconButton(
-                              tooltip: 'Preview Full-Screen Alarm',
-                              icon: const Icon(Icons.alarm),
-                              onPressed: () => context.push('/alarm/${o.id}'),
-                            ),
+                            if (o.status != OrderStatus.delivered && o.status != OrderStatus.cancelled)
+                              IconButton(
+                                tooltip: 'Preview Full-Screen Alarm',
+                                icon: const Icon(Icons.alarm),
+                                onPressed: () => context.push('/alarm/${o.id}'),
+                              ),
+                            if (role == UserRole.vendor)
+                              IconButton(
+                                tooltip: 'Delete Order',
+                                icon: const Icon(Icons.delete_outline, color: AppTheme.dangerRed),
+                                onPressed: () => _confirmAndDeleteOrder(context, ref, o),
+                              ),
                           ],
                         ),
                       ],

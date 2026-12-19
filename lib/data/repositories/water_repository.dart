@@ -66,6 +66,7 @@ abstract class WaterRepository {
   Future<List<OrderModel>> getOrders({String? customerId});
   Future<void> saveOrder(OrderModel order);
   Future<void> updateOrderStatus(String orderId, OrderStatus status, {String? staffId});
+  Future<void> deleteOrder(String orderId);
   Stream<OrderModel> watchNewPendingOrders({required int sinceMs});
 
   Future<List<BillModel>> getBills({String? customerId});

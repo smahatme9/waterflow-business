@@ -879,6 +879,10 @@ class FirebaseWaterRepository implements WaterRepository {
   }
 
   @override
+  Future<void> deleteOrder(String orderId) =>
+      _node('orders').child(orderId).remove().timeout(_timeout);
+
+  @override
   Stream<OrderModel> watchNewPendingOrders({required int sinceMs}) {
     if (vendorId.trim().isEmpty) return const Stream<OrderModel>.empty();
     return _node('orders').onChildAdded.where((event) => event.snapshot.value is Map).map((event) {

@@ -173,9 +173,17 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
     setState(() => _busy = true);
     try {
       final repo = ref.read(waterRepositoryProvider);
+      final isDemo = ref.read(demoModeProvider);
       await repo.deleteStaff(s.id);
       if (s.authUid.isNotEmpty) {
         await repo.deleteUserProfile(s.authUid);
+      }
+      if (s.pin.length == 4 && s.phone.trim().isNotEmpty) {
+        await ref.read(accountProvisionServiceProvider).deleteStaffOrCustomerAuth(
+              phone: s.phone,
+              pin: s.pin,
+              isDemo: isDemo,
+            );
       }
       triggerRefresh(ref);
     } catch (e) {
