@@ -765,7 +765,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Pay ₹999 via UPI'), findsOneWidget);
 
-    await tester.tap(find.text('Check Renewal Status'));
+    final checkBtn = find.text('Check Renewal Status');
+    await tester.ensureVisible(checkBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(checkBtn);
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
