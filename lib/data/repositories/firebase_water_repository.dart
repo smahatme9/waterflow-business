@@ -1,5 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
+import 'package:flutter/foundation.dart';
+import '../../core/utils/balance_calculator.dart';
 import '../demo_data/seed_data.dart';
 import '../models/app_config_model.dart';
 import '../models/bill_model.dart';
@@ -17,13 +19,104 @@ import '../models/vehicle_load_model.dart';
 import '../models/vendor_model.dart';
 import 'water_repository.dart';
 
+/// Outcome of a single RTDB transaction handler pass (V9-E1a).
+class RtdbTxStep {
+  final bool aborted;
+  final Object? value;
+
+  const RtdbTxStep.success(this.value) : aborted = false;
+  const RtdbTxStep.abort()
+      : aborted = true,
+        value = null;
+}
+
+/// Result of executing an RTDB transaction (V9-E1a).
+class RtdbTxResult {
+  final bool committed;
+  final Object? value;
+
+  const RtdbTxResult({required this.committed, this.value});
+}
+
+/// Minimal RTDB operation seam used by transactional/atomic methods so unit
+/// tests can verify cold-cache retries, rollbacks, and error surfacing with an
+/// in-memory fake without Firebase initialization (V9-E1a).
+@visibleForTesting
+abstract class RtdbOps {
+  Future<Object?> getPath(String path);
+  Future<void> updateRoot(Map<String, Object?> updates);
+  Future<void> removePath(String path);
+  Future<RtdbTxResult> runTransaction(
+    String path,
+    RtdbTxStep Function(Object? currentData) handler,
+  );
+}
+
+class _FirebaseRtdbOps implements RtdbOps {
+  final FirebaseDatabase _db;
+  final Duration _timeout;
+
+  const _FirebaseRtdbOps(this._db, this._timeout);
+
+  @override
+  Future<Object?> getPath(String path) async {
+    final snap = await _db.ref(path).get().timeout(_timeout);
+    return snap.exists ? snap.value : null;
+  }
+
+  @override
+  Future<void> updateRoot(Map<String, Object?> updates) =>
+      _db.ref().update(updates).timeout(_timeout);
+
+  @override
+  Future<void> removePath(String path) =>
+      _db.ref(path).remove().timeout(_timeout);
+
+  @override
+  Future<RtdbTxResult> runTransaction(
+    String path,
+    RtdbTxStep Function(Object? currentData) handler,
+  ) async {
+    final res = await _db.ref(path).runTransaction((currentData) {
+      final step = handler(currentData);
+      return step.aborted ? Transaction.abort() : Transaction.success(step.value);
+    }).timeout(_timeout);
+    return RtdbTxResult(committed: res.committed, value: res.snapshot.value);
+  }
+}
+
 /// Firebase Realtime Database implementation matching `firebase/database.rules.json`.
 class FirebaseWaterRepository implements WaterRepository {
-  FirebaseWaterRepository({
-    required this.vendorId,
+  factory FirebaseWaterRepository({
+    required String vendorId,
     FirebaseDatabase? database,
+    bool customerScopedReads = false,
+  }) {
+    final db = database ?? _defaultDatabase();
+    return FirebaseWaterRepository._(
+      vendorId: vendorId,
+      database: db,
+      ops: _FirebaseRtdbOps(db, _timeout),
+      customerScopedReads: customerScopedReads,
+    );
+  }
+
+  /// Test-only constructor injecting a fake [RtdbOps] (V9-E1a).
+  @visibleForTesting
+  FirebaseWaterRepository.forTesting({
+    required this.vendorId,
+    required RtdbOps ops,
     this.customerScopedReads = false,
-  }) : _db = database ?? _defaultDatabase();
+  })  : _database = null,
+        _ops = ops;
+
+  FirebaseWaterRepository._({
+    required this.vendorId,
+    required FirebaseDatabase? database,
+    required RtdbOps ops,
+    required this.customerScopedReads,
+  })  : _database = database,
+        _ops = ops;
 
   /// True when the signed-in user is a Customer. Customers are not allowed to
   /// read the plant-wide `deliveries/{vendorId}` tree, so their delivery reads
@@ -126,7 +219,10 @@ class FirebaseWaterRepository implements WaterRepository {
 
   @override
   final String vendorId;
-  final FirebaseDatabase _db;
+  final FirebaseDatabase? _database;
+  final RtdbOps _ops;
+
+  FirebaseDatabase get _db => _database!;
 
   DatabaseReference _node(String name) => _db.ref('$name/$vendorId');
 
@@ -571,58 +667,181 @@ class FirebaseWaterRepository implements WaterRepository {
 
   @override
   Future<void> recordDelivery(DeliveryModel delivery) async {
-    await _db.ref().update(deliveryMirrorUpdates(vendorId, delivery)).timeout(_timeout);
-    if (delivery.customerId.trim().isNotEmpty) {
-      await _node('customers').child(delivery.customerId).runTransaction((currentData) {
-        if (currentData is! Map) return Transaction.abort();
-        final current = _toStringKeyMap(currentData);
-        return Transaction.success(applyDeliveryToCustomerMap(current, delivery));
-      }).timeout(_timeout);
-    }
-    for (final item in delivery.items) {
-      if (item.productId.trim().isEmpty) continue;
-      await _node('products').child(item.productId).runTransaction((currentData) {
-        if (currentData is! Map) return Transaction.abort();
-        final current = _toStringKeyMap(currentData);
-        return Transaction.success(applyDeliveryItemToProductMap(current, item));
-      }).timeout(_timeout);
+    await _ops.updateRoot(deliveryMirrorUpdates(vendorId, delivery));
+    bool customerUpdated = false;
+    final appliedItems = <DeliveryItem>[];
+
+    try {
+      if (delivery.customerId.trim().isNotEmpty) {
+        bool applied = false;
+        final custTx = await _ops.runTransaction(
+          'customers/$vendorId/${delivery.customerId}',
+          (currentData) {
+            if (currentData == null) {
+              applied = false;
+              return const RtdbTxStep.success(null);
+            }
+            if (currentData is! Map) {
+              applied = false;
+              return const RtdbTxStep.abort();
+            }
+            applied = true;
+            final current = _toStringKeyMap(currentData);
+            return RtdbTxStep.success(applyDeliveryToCustomerMap(current, delivery));
+          },
+        );
+        if (!custTx.committed || !applied) {
+          throw StateError(
+            'Customer record "${delivery.customerId}" could not be updated.',
+          );
+        }
+        customerUpdated = true;
+      }
+
+      for (final item in delivery.items) {
+        if (item.productId.trim().isEmpty) continue;
+        bool applied = false;
+        final prodTx = await _ops.runTransaction(
+          'products/$vendorId/${item.productId}',
+          (currentData) {
+            if (currentData == null) {
+              applied = false;
+              return const RtdbTxStep.success(null);
+            }
+            if (currentData is! Map) {
+              applied = false;
+              return const RtdbTxStep.abort();
+            }
+            applied = true;
+            final current = _toStringKeyMap(currentData);
+            return RtdbTxStep.success(applyDeliveryItemToProductMap(current, item));
+          },
+        );
+        if (!prodTx.committed || !applied) {
+          throw StateError(
+            'Product inventory "${item.productId}" could not be updated.',
+          );
+        }
+        appliedItems.add(item);
+      }
+    } catch (_) {
+      // Explicit reverse-order rollback so partial failures never leave
+      // orphaned deliveries or drifted customer/inventory balances (V9-E1a).
+      for (final item in appliedItems.reversed) {
+        try {
+          await _ops.runTransaction(
+            'products/$vendorId/${item.productId}',
+            (currentData) {
+              if (currentData == null) return const RtdbTxStep.success(null);
+              if (currentData is! Map) return const RtdbTxStep.abort();
+              final current = _toStringKeyMap(currentData);
+              return RtdbTxStep.success(
+                applyDeliveryItemToProductMap(current, item, revert: true),
+              );
+            },
+          );
+        } catch (_) {}
+      }
+      if (customerUpdated) {
+        try {
+          await _ops.runTransaction(
+            'customers/$vendorId/${delivery.customerId}',
+            (currentData) {
+              if (currentData == null) return const RtdbTxStep.success(null);
+              if (currentData is! Map) return const RtdbTxStep.abort();
+              final current = _toStringKeyMap(currentData);
+              return RtdbTxStep.success(
+                applyDeliveryToCustomerMap(current, delivery, revert: true),
+              );
+            },
+          );
+        } catch (_) {}
+      }
+      try {
+        await _ops.updateRoot(
+          deliveryMirrorUpdates(vendorId, delivery, remove: true),
+        );
+      } catch (_) {}
+      rethrow;
     }
   }
 
   @override
   Future<void> deleteDelivery(DeliveryModel delivery) async {
-    // Guard against concurrent double-delete reverting customer/product balances twice (BUG-10).
-    final delTx = await _node('deliveries')
-        .child(delivery.dateKey)
-        .child(delivery.id)
-        .runTransaction((currentData) {
-          if (currentData == null) return Transaction.abort();
-          return Transaction.success(null);
-        })
-        .timeout(_timeout);
-    if (!delTx.committed) return;
+    // Guard against concurrent double-delete reverting customer/product balances twice (BUG-10),
+    // while tolerating a null first pass when local RTDB cache is cold (V9-E1a).
+    bool removedExisting = false;
+    final delTx = await _ops.runTransaction(
+      'deliveries/$vendorId/${delivery.dateKey}/${delivery.id}',
+      (currentData) {
+        if (currentData == null) {
+          removedExisting = false;
+          return const RtdbTxStep.success(null);
+        }
+        removedExisting = true;
+        return const RtdbTxStep.success(null);
+      },
+    );
+    if (!delTx.committed) {
+      throw StateError('Could not delete delivery "${delivery.id}".');
+    }
+    if (!removedExisting) return;
+
+    final errors = <String>[];
 
     if (delivery.customerId.trim().isNotEmpty) {
       try {
-        await _db
-            .ref('customerDeliveries/$vendorId/${delivery.customerId}/${delivery.dateKey}/${delivery.id}')
-            .remove()
-            .timeout(_timeout);
-      } catch (_) {}
+        await _ops.removePath(
+          'customerDeliveries/$vendorId/${delivery.customerId}/${delivery.dateKey}/${delivery.id}',
+        );
+      } catch (e) {
+        errors.add('customer mirror delete failed: $e');
+      }
 
-      await _node('customers').child(delivery.customerId).runTransaction((currentData) {
-        if (currentData is! Map) return Transaction.abort();
-        final current = _toStringKeyMap(currentData);
-        return Transaction.success(applyDeliveryToCustomerMap(current, delivery, revert: true));
-      }).timeout(_timeout);
+      try {
+        final custTx = await _ops.runTransaction(
+          'customers/$vendorId/${delivery.customerId}',
+          (currentData) {
+            if (currentData == null) return const RtdbTxStep.success(null);
+            if (currentData is! Map) return const RtdbTxStep.abort();
+            final current = _toStringKeyMap(currentData);
+            return RtdbTxStep.success(
+              applyDeliveryToCustomerMap(current, delivery, revert: true),
+            );
+          },
+        );
+        if (!custTx.committed) {
+          errors.add('customer balance revert aborted for "${delivery.customerId}"');
+        }
+      } catch (e) {
+        errors.add('customer balance revert failed: $e');
+      }
     }
+
     for (final item in delivery.items) {
       if (item.productId.trim().isEmpty) continue;
-      await _node('products').child(item.productId).runTransaction((currentData) {
-        if (currentData is! Map) return Transaction.abort();
-        final current = _toStringKeyMap(currentData);
-        return Transaction.success(applyDeliveryItemToProductMap(current, item, revert: true));
-      }).timeout(_timeout);
+      try {
+        final prodTx = await _ops.runTransaction(
+          'products/$vendorId/${item.productId}',
+          (currentData) {
+            if (currentData == null) return const RtdbTxStep.success(null);
+            if (currentData is! Map) return const RtdbTxStep.abort();
+            final current = _toStringKeyMap(currentData);
+            return RtdbTxStep.success(
+              applyDeliveryItemToProductMap(current, item, revert: true),
+            );
+          },
+        );
+        if (!prodTx.committed) {
+          errors.add('inventory revert aborted for "${item.productId}"');
+        }
+      } catch (e) {
+        errors.add('inventory revert failed for "${item.productId}": $e');
+      }
+    }
+
+    if (errors.isNotEmpty) {
+      throw StateError('Delivery deleted with partial errors: ${errors.join('; ')}');
     }
   }
 
@@ -694,39 +913,60 @@ class FirebaseWaterRepository implements WaterRepository {
   Future<void> saveBill(BillModel bill) =>
       _node('bills').child(bill.id).set(bill.toJson()).timeout(_timeout);
 
+  /// Builds one atomic multi-path RTDB update that marks a bill Paid and
+  /// adjusts the customer's `dueAmount` without clamping below 0 (V9-E1a).
+  static Map<String, Object?> markBillPaidUpdates({
+    required String vendorId,
+    required String billId,
+    required double billTotalAmount,
+    String? customerId,
+    double? currentCustomerDue,
+    required double unpaidDelta,
+  }) {
+    final updates = <String, Object?>{
+      'bills/$vendorId/$billId/paidAmount': billTotalAmount,
+      'bills/$vendorId/$billId/status': BillStatus.paid.key,
+    };
+    if (unpaidDelta > 0 &&
+        customerId != null &&
+        customerId.trim().isNotEmpty &&
+        currentCustomerDue != null) {
+      updates['customers/$vendorId/$customerId/dueAmount'] =
+          BalanceCalculator.dueAfterBillSettlement(
+        currentDue: currentCustomerDue,
+        unpaidDelta: unpaidDelta,
+      );
+    }
+    return updates;
+  }
+
   @override
   Future<void> markBillPaid(BillModel bill) async {
-    double unpaidDelta = 0.0;
-    final billTx = await _node('bills').child(bill.id).runTransaction((currentData) {
-      if (currentData is! Map) return Transaction.abort();
-      final current = Map<String, dynamic>.fromEntries(
-        currentData.entries.map((e) => MapEntry(e.key.toString(), e.value)),
-      );
-      if (current['status']?.toString() == BillStatus.paid.key) {
-        return Transaction.abort();
-      }
-      final total = (current['totalAmount'] as num?)?.toDouble() ?? bill.totalAmount;
-      final paid = (current['paidAmount'] as num?)?.toDouble() ?? bill.paidAmount;
-      unpaidDelta = (total - paid).clamp(0.0, double.infinity).toDouble();
-      current['paidAmount'] = total;
-      current['status'] = BillStatus.paid.key;
-      return Transaction.success(current);
-    }).timeout(_timeout);
+    final rawBill = await _ops.getPath('bills/$vendorId/${bill.id}');
+    if (rawBill is! Map) {
+      throw StateError('Bill "${bill.id}" not found.');
+    }
+    final liveBill = BillModel.fromJson(bill.id, rawBill);
+    if (liveBill.status == BillStatus.paid) return;
 
-    if (!billTx.committed || unpaidDelta <= 0 || bill.customerId.trim().isEmpty) {
-      return;
+    final unpaidDelta = BalanceCalculator.billUnpaidDelta(liveBill);
+    double? currentCustomerDue;
+    if (unpaidDelta > 0 && liveBill.customerId.trim().isNotEmpty) {
+      final rawCust = await _ops.getPath('customers/$vendorId/${liveBill.customerId}');
+      if (rawCust is Map) {
+        currentCustomerDue = (rawCust['dueAmount'] as num?)?.toDouble() ?? 0.0;
+      }
     }
 
-    await _node('customers').child(bill.customerId).runTransaction((currentData) {
-      if (currentData is! Map) return Transaction.abort();
-      final current = Map<String, dynamic>.fromEntries(
-        currentData.entries.map((e) => MapEntry(e.key.toString(), e.value)),
-      );
-      final oldDue = (current['dueAmount'] as num?)?.toDouble() ?? 0.0;
-      final nextDue = (oldDue - unpaidDelta).clamp(0.0, double.infinity).toDouble();
-      current['dueAmount'] = nextDue;
-      return Transaction.success(current);
-    }).timeout(_timeout);
+    final updates = markBillPaidUpdates(
+      vendorId: vendorId,
+      billId: liveBill.id,
+      billTotalAmount: liveBill.totalAmount,
+      customerId: liveBill.customerId,
+      currentCustomerDue: currentCustomerDue,
+      unpaidDelta: unpaidDelta,
+    );
+    await _ops.updateRoot(updates);
   }
 
   @override

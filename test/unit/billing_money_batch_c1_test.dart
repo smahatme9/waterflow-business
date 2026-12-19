@@ -59,7 +59,7 @@ void main() {
       expect(afterSecond?.dueAmount, 300);
     });
 
-    test('markBillPaid clamps reduced customer dueAmount at 0 minimum', () async {
+    test('markBillPaid preserves negative customer dueAmount as Advance Credit (V9-E1a)', () async {
       final repo = DemoWaterRepository();
       final customers = await repo.getCustomers();
       final target = customers.first;
@@ -80,7 +80,7 @@ void main() {
       await repo.markBillPaid(bill);
 
       final updated = await repo.getCustomerById(target.id);
-      expect(updated?.dueAmount, 0);
+      expect(updated?.dueAmount, -170);
     });
   });
 

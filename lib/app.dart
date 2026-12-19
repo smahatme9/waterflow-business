@@ -11,7 +11,6 @@ import 'core/theme/app_theme.dart';
 import 'data/models/enums.dart';
 import 'data/models/order_model.dart';
 import 'data/repositories/providers.dart';
-import 'features/subscription/app_blocked_screen.dart';
 
 class WaterFlowApp extends ConsumerStatefulWidget {
   const WaterFlowApp({super.key});
@@ -210,14 +209,6 @@ class _WaterFlowAppState extends ConsumerState<WaterFlowApp> with WidgetsBinding
     ref.listen<bool>(demoModeProvider, (_, __) => _syncOrderAlarmListener());
 
     final router = ref.watch(appRouterProvider);
-    final authed = ref.watch(isAuthenticatedProvider);
-    final role = ref.watch(userRoleProvider);
-    final blockReason = (authed && role != UserRole.admin)
-        ? ref.watch(appConfigProvider).valueOrNull?.blockReasonFor(
-              role: role,
-              currentVersionCode: AppConstants.appVersionCode,
-            )
-        : null;
 
     return MaterialApp.router(
       title: AppConstants.appName,
@@ -225,12 +216,6 @@ class _WaterFlowAppState extends ConsumerState<WaterFlowApp> with WidgetsBinding
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       routerConfig: router,
-      builder: (context, child) {
-        if (blockReason != null) {
-          return AppBlockedScreen(reason: blockReason);
-        }
-        return child ?? const SizedBox.shrink();
-      },
     );
   }
 }

@@ -10,8 +10,16 @@ import '../../core/utils/formatters.dart';
 import '../../data/models/enums.dart';
 import '../../data/repositories/providers.dart';
 
-class SubscriptionLockedScreen extends ConsumerWidget {
+class SubscriptionLockedScreen extends ConsumerStatefulWidget {
   const SubscriptionLockedScreen({super.key});
+
+  @override
+  ConsumerState<SubscriptionLockedScreen> createState() => _SubscriptionLockedScreenState();
+}
+
+class _SubscriptionLockedScreenState extends ConsumerState<SubscriptionLockedScreen> {
+  bool _checking = false;
+  bool _vendorNotFound = false;
 
   Future<void> _payUpi(BuildContext context, String upiId, int amount, String planName) async {
     if (upiId.trim().isEmpty) {
@@ -46,43 +54,87 @@ class SubscriptionLockedScreen extends ConsumerWidget {
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
-  Future<void> _refreshStatus(BuildContext context, WidgetRef ref) async {
+  Future<void> _refreshStatus() async {
+    if (_checking) return;
+    setState(() => _checking = true);
     try {
-      final vendor = await ref.read(waterRepositoryProvider).getVendor();
-      final subValid = vendor.isSubscriptionValid;
+      final vendor = await ref.read(waterRepositoryProvider).getVendorOrNull();
       final prefs = await SharedPreferences.getInstance();
+      if (vendor == null) {
+        await prefs.setBool(AppConstants.prefSubActive, false);
+        await prefs.setInt(AppConstants.prefSubExpiresAt, 0);
+        ref.read(subscriptionExpiresAtProvider.notifier).state = 0;
+        ref.read(subscriptionActiveProvider.notifier).state = false;
+        if (mounted) {
+          setState(() => _vendorNotFound = true);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              backgroundColor: AppTheme.dangerRed,
+              content: Text('Plant account not found or has been removed. Please sign out and contact support.'),
+            ),
+          );
+        }
+        return;
+      }
+
+      final subValid = vendor.isSubscriptionValid;
       await prefs.setBool(AppConstants.prefSubActive, subValid);
       await prefs.setInt(AppConstants.prefSubExpiresAt, vendor.expiresAt);
       ref.read(subscriptionExpiresAtProvider.notifier).state = vendor.expiresAt;
       ref.read(subscriptionActiveProvider.notifier).state = subValid;
-      if (subValid && context.mounted) {
-        context.go('/dashboard');
-      } else if (context.mounted) {
+      if (mounted && _vendorNotFound) {
+        setState(() => _vendorNotFound = false);
+      }
+      if (subValid && mounted) {
+        GoRouter.maybeOf(context)?.go('/dashboard');
+      } else if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Subscription is still inactive. Contact support if already paid.')),
         );
       }
     } catch (e) {
-      if (context.mounted) {
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Could not check status: $e')),
         );
       }
+    } finally {
+      if (mounted) setState(() => _checking = false);
     }
   }
 
-  Future<void> _signOut(BuildContext context, WidgetRef ref) async {
+  Future<void> _signOut() async {
     await AccountProvisionService.signOutAndClearSession(ref);
-    if (context.mounted) context.go('/auth');
+    if (mounted) GoRouter.maybeOf(context)?.go('/auth');
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final role = ref.watch(userRoleProvider);
     final config = ref.watch(appConfigProvider).valueOrNull;
     final plantCode = ref.watch(plantCodeProvider);
     final vendorId = ref.watch(activeVendorIdProvider);
     final isVendor = role == UserRole.vendor;
+
+    final IconData headerIcon;
+    final String headerTitle;
+    final String headerMessage;
+    if (_vendorNotFound) {
+      headerIcon = Icons.error_outline_rounded;
+      headerTitle = 'Plant Account Not Found';
+      headerMessage =
+          'Your water plant account could not be found or has been removed. Please sign out and contact support.';
+    } else if (isVendor) {
+      headerIcon = Icons.lock_clock_rounded;
+      headerTitle = 'Plan Expired / Renew Subscription';
+      headerMessage =
+          'Your WaterFlow Business subscription has expired or is paused. Renew below to continue using all features.';
+    } else {
+      headerIcon = Icons.pause_circle_outline_rounded;
+      headerTitle = role == UserRole.staff ? 'Access Paused' : 'Service Paused';
+      headerMessage =
+          'Your water plant owner\'s account is currently paused or expired. Please contact your plant owner.';
+    }
 
     return Scaffold(
       body: SafeArea(
@@ -93,28 +145,24 @@ class SubscriptionLockedScreen extends ConsumerWidget {
             children: [
               const SizedBox(height: 24),
               Icon(
-                isVendor ? Icons.lock_clock_rounded : Icons.pause_circle_outline_rounded,
+                headerIcon,
                 size: 68,
                 color: AppTheme.dangerRed,
               ),
               const SizedBox(height: 16),
               Text(
-                isVendor
-                    ? 'Plan Expired / Renew Subscription'
-                    : (role == UserRole.staff ? 'Access Paused' : 'Service Paused'),
+                headerTitle,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
               Text(
-                isVendor
-                    ? 'Your WaterFlow Business subscription has expired or is paused. Renew below to continue using all features.'
-                    : 'Your water plant owner\'s account is currently paused or expired. Please contact your plant owner.',
+                headerMessage,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.grey.shade700),
               ),
               const SizedBox(height: 24),
-              if (isVendor) ...[
+              if (isVendor && !_vendorNotFound) ...[
                 _PlanCard(
                   title: '4 Months Plan',
                   price: '₹999',
@@ -144,13 +192,13 @@ class SubscriptionLockedScreen extends ConsumerWidget {
               ],
               const SizedBox(height: 16),
               OutlinedButton.icon(
-                onPressed: () => _refreshStatus(context, ref),
+                onPressed: _checking ? null : _refreshStatus,
                 icon: const Icon(Icons.refresh),
-                label: const Text('Check Renewal Status'),
+                label: Text(_checking ? 'Checking...' : 'Check Renewal Status'),
               ),
               const SizedBox(height: 10),
               OutlinedButton.icon(
-                onPressed: () => _signOut(context, ref),
+                onPressed: _signOut,
                 icon: const Icon(Icons.logout),
                 label: const Text('Sign Out'),
               ),

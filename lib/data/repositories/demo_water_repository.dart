@@ -368,7 +368,10 @@ class DemoWaterRepository implements WaterRepository {
     if (unpaidDelta > 0) {
       final cIdx = _customers.indexWhere((c) => c.id == live.customerId);
       if (cIdx >= 0) {
-        final nextDue = (_customers[cIdx].dueAmount - unpaidDelta).clamp(0.0, double.infinity).toDouble();
+        final nextDue = BalanceCalculator.dueAfterBillSettlement(
+          currentDue: _customers[cIdx].dueAmount,
+          unpaidDelta: unpaidDelta,
+        );
         _customers[cIdx] = _customers[cIdx].copyWith(dueAmount: nextDue);
       }
     }

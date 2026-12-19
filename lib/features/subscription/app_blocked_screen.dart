@@ -59,7 +59,7 @@ class AppBlockedScreen extends ConsumerWidget {
                     onPressed: () async {
                       await AccountProvisionService.signOutAndClearSession(ref);
                       if (context.mounted) {
-                        context.go('/auth');
+                        GoRouter.maybeOf(context)?.go('/auth');
                       }
                     },
                     icon: const Icon(Icons.logout),

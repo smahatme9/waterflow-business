@@ -4,6 +4,8 @@ import 'package:waterflow_business/data/models/bill_model.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:waterflow_business/data/models/customer_model.dart';
 import 'package:waterflow_business/features/inventory/inventory_screen.dart';
 import 'package:waterflow_business/features/deliveries/deliveries_screen.dart';
@@ -701,4 +703,79 @@ void main() {
     expect(afterLoads.length, initialLoads + 2);
     expect((await repo.getProducts()).first.stockInUse, initialInUse);
   });
+
+  testWidgets('AppBlockedScreen Sign Out works inside GoRouter without No GoRouter found crash (V9-E1a)', (tester) async {
+    _setPhoneViewport(tester);
+    SharedPreferences.setMockInitialValues({});
+    final router = GoRouter(
+      initialLocation: '/app-blocked?reason=maintenance',
+      routes: [
+        GoRoute(
+          path: '/app-blocked',
+          builder: (_, state) => AppBlockedScreen(
+            reason: state.uri.queryParameters['reason'] ?? 'maintenance',
+          ),
+        ),
+        GoRoute(
+          path: '/auth',
+          builder: (_, __) => const Scaffold(body: Text('Auth Destination')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('app_blocked_signout_router'),
+        overrides: [
+          isAuthenticatedProvider.overrideWith((_) => true),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Under Maintenance'), findsOneWidget);
+
+    await tester.tap(find.text('Sign Out'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Auth Destination'), findsOneWidget);
+  });
+
+  testWidgets('SubscriptionLockedScreen handles deleted/missing vendor via getVendorOrNull (V9-E1a)', (tester) async {
+    _setPhoneViewport(tester);
+    SharedPreferences.setMockInitialValues({});
+    final missingVendorRepo = _MissingVendorDemoRepo();
+    final container = ProviderContainer(
+      overrides: [
+        waterRepositoryProvider.overrideWith((_) => missingVendorRepo),
+        userRoleProvider.overrideWith((_) => UserRole.vendor),
+        subscriptionActiveProvider.overrideWith((_) => false),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: SubscriptionLockedScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Pay ₹999 via UPI'), findsOneWidget);
+
+    await tester.tap(find.text('Check Renewal Status'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(container.read(subscriptionActiveProvider), isFalse);
+    expect(find.text('Plant Account Not Found'), findsOneWidget);
+    expect(find.text('Pay ₹999 via UPI'), findsNothing);
+  });
+}
+
+class _MissingVendorDemoRepo extends DemoWaterRepository {
+  @override
+  Future<VendorModel?> getVendorOrNull() async => null;
 }

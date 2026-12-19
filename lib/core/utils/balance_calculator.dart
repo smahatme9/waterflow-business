@@ -51,6 +51,16 @@ class BalanceCalculator {
     return delta > 0 ? delta : 0.0;
   }
 
+  /// Computes updated customer `dueAmount` after settling [unpaidDelta] on a bill.
+  /// Does NOT clamp at 0 so Advance Credit (negative `dueAmount`) is preserved (V9-E1a).
+  static double dueAfterBillSettlement({
+    required double currentDue,
+    required double unpaidDelta,
+  }) {
+    final safeDelta = unpaidDelta > 0 ? unpaidDelta : 0.0;
+    return currentDue - safeDelta;
+  }
+
   /// Filters [deliveries] strictly to the customer and `[periodStart..periodEnd]`
   /// range of [bill] (BUG-07).
   static List<DeliveryModel> deliveriesForBillPeriod(
