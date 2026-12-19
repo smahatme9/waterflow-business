@@ -11,6 +11,7 @@ import 'package:waterflow_business/features/inventory/inventory_screen.dart';
 import 'package:waterflow_business/features/deliveries/deliveries_screen.dart';
 import 'package:waterflow_business/data/models/order_model.dart';
 import 'package:waterflow_business/data/models/delivery_model.dart';
+import 'package:waterflow_business/core/services/alarm_screen_channel.dart';
 import 'package:waterflow_business/core/utils/formatters.dart';
 import 'package:waterflow_business/data/models/enums.dart';
 import 'package:waterflow_business/data/models/vendor_model.dart';
@@ -846,6 +847,7 @@ void main() {
         overrides: [
           waterRepositoryProvider.overrideWith((_) => repo),
           userRoleProvider.overrideWith((_) => UserRole.vendor),
+          alarmScreenChannelProvider.overrideWithValue(_FakeAlarmScreenChannel()),
         ],
         child: MaterialApp.router(routerConfig: router),
       ),
@@ -945,4 +947,12 @@ class _AdminBlockedVendorDemoRepo extends DemoWaterRepository {
     final v = await super.getVendor();
     return v.copyWith(isActive: false);
   }
+}
+
+class _FakeAlarmScreenChannel extends AlarmScreenChannel {
+  @override
+  Future<bool> showOnLock(bool on) async => true;
+
+  @override
+  Future<bool> unlock() async => true;
 }

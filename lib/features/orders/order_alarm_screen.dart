@@ -41,10 +41,10 @@ class _OrderAlarmScreenState extends ConsumerState<OrderAlarmScreen> {
     try {
       final repo = ref.read(waterRepositoryProvider);
       final refreshNotifier = ref.read(dataRefreshProvider.notifier);
+      await repo.updateOrderStatus(widget.orderId, targetStatus);
       if (unlockScreen) {
         await _alarmChannel.unlock();
       }
-      await repo.updateOrderStatus(widget.orderId, targetStatus);
       await _alarmChannel.showOnLock(false);
       if (!mounted) return;
 
