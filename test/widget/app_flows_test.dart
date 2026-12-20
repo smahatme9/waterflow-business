@@ -804,7 +804,7 @@ void main() {
     expect(find.text('Pay ₹1,999 via UPI'), findsNothing);
   });
 
-  testWidgets('OrderAlarmScreen Dismiss and Accept Order pop cleanly without crash', (tester) async {
+  testWidgets('OrderAlarmScreen Later keeps order pending and Accept Order pops cleanly without crash', (tester) async {
     _setPhoneViewport(tester);
     final repo = DemoWaterRepository();
     for (final existing in List<OrderModel>.from(await repo.getOrders())) {
@@ -854,25 +854,70 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Open alarm screen from pending order and tap Accept Order
-    await tester.tap(find.byTooltip('Preview Full-Screen Alarm').first);
+    // Open the alarm screen and tap Later: alarm closes, order stays pending.
+    router.push('/alarm/ord_alarm_1');
     await tester.pumpAndSettle();
     expect(find.text('INCOMING WATER ORDER'), findsOneWidget);
 
+    await tester.tap(find.text('Later'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final stillPending = (await repo.getOrders()).firstWhere((o) => o.id == 'ord_alarm_1');
+    expect(stillPending.status, OrderStatus.pending);
+
+    // Open it again and tap Accept Order.
+    router.push('/alarm/ord_alarm_1');
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Accept Order'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     final accepted = (await repo.getOrders()).firstWhere((o) => o.id == 'ord_alarm_1');
     expect(accepted.status, OrderStatus.accepted);
+  });
 
-    // Open alarm screen again and tap Dismiss
-    await tester.tap(find.byTooltip('Preview Full-Screen Alarm').first);
+  testWidgets('OrderAlarmScreen for a deleted order shows Close only and never creates a ghost order', (tester) async {
+    _setPhoneViewport(tester);
+    final repo = DemoWaterRepository();
+    for (final existing in List<OrderModel>.from(await repo.getOrders())) {
+      await repo.deleteOrder(existing.id);
+    }
+
+    final router = GoRouter(
+      initialLocation: '/orders',
+      routes: [
+        GoRoute(path: '/orders', builder: (_, __) => const OrdersScreen()),
+        GoRoute(
+          path: '/alarm/:orderId',
+          builder: (_, state) => OrderAlarmScreen(
+            orderId: state.pathParameters['orderId'] ?? '',
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('order_alarm_missing_test'),
+        overrides: [
+          waterRepositoryProvider.overrideWith((_) => repo),
+          userRoleProvider.overrideWith((_) => UserRole.vendor),
+          alarmScreenChannelProvider.overrideWithValue(_FakeAlarmScreenChannel()),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Dismiss'));
+
+    router.push('/alarm/ghost_1');
+    await tester.pumpAndSettle();
+    expect(find.text('Order not found'), findsOneWidget);
+    expect(find.text('Accept Order'), findsNothing);
+
+    await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    final cancelled = (await repo.getOrders()).firstWhere((o) => o.id == 'ord_alarm_1');
-    expect(cancelled.status, OrderStatus.cancelled);
+    expect((await repo.getOrders()).any((o) => o.id == 'ghost_1'), isFalse);
   });
 
   testWidgets('OrdersScreen hides alarm icon on delivered orders and confirms Delete Order for vendor only', (tester) async {

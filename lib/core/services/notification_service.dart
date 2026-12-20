@@ -20,6 +20,10 @@ class NotificationService {
     return orderId.isEmpty ? null : orderId;
   }
 
+  /// Stable, non-negative notification id for an order, so the same alarm
+  /// notification can be shown and later cancelled.
+  static int notificationIdFor(String orderId) => orderId.hashCode & 0x7fffffff;
+
   /// Decides whether an incoming RTDB order event should trigger an order alarm
   /// on this device: only for Vendor/Staff, only for new pending orders created
   /// after the listener attached, and never twice for the same order ID (BUG-15).
@@ -62,6 +66,15 @@ class NotificationService {
         ?.createNotificationChannel(channel);
   }
 
+  /// Asks for the Android 13+ notification permission. On older Android
+  /// versions (or other platforms) this does nothing. The OS only shows the
+  /// dialog when the permission is still undecided, so calling it again is safe.
+  Future<bool> requestPermissions() async {
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    return await android?.requestNotificationsPermission() ?? false;
+  }
+
   Future<void> showOrderAlarm({
     required int id,
     required String orderId,
@@ -75,8 +88,10 @@ class NotificationService {
       priority: Priority.max,
       fullScreenIntent: true,
       category: AndroidNotificationCategory.alarm,
-      ongoing: true,
-      autoCancel: false,
+      // Swipe-able and auto-cancelled on tap, so it can never get stuck in
+      // the tray if the user leaves the alarm screen without choosing.
+      ongoing: false,
+      autoCancel: true,
     );
     await _plugin.show(
       id,

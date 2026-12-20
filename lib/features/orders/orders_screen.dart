@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../data/models/customer_model.dart';
@@ -269,12 +268,6 @@ class OrdersScreen extends ConsumerWidget {
                               FilledButton(
                                 onPressed: () => _markOrderDelivered(context, ref, o, customers),
                                 child: const Text('Mark Delivered'),
-                              ),
-                            if (o.status != OrderStatus.delivered && o.status != OrderStatus.cancelled)
-                              IconButton(
-                                tooltip: 'Preview Full-Screen Alarm',
-                                icon: const Icon(Icons.alarm),
-                                onPressed: () => context.push('/alarm/${o.id}'),
                               ),
                             if (role == UserRole.vendor)
                               IconButton(

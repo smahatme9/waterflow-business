@@ -78,16 +78,6 @@ class DashboardScreen extends ConsumerWidget {
           ],
         ),
         actions: [
-          if (role != UserRole.customer)
-            IconButton(
-              icon: const Icon(Icons.notifications_active_outlined),
-              tooltip: 'Test Order Alarm',
-              onPressed: () {
-                final pending = orders.where((o) => o.status == OrderStatus.pending).toList();
-                final id = pending.isNotEmpty ? pending.first.id : 'ord_1';
-                context.push('/alarm/$id');
-              },
-            ),
           IconButton(
             icon: const Icon(Icons.settings_outlined),
             onPressed: () => context.push('/settings'),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/services/alarm_screen_channel.dart';
+import '../../core/services/notification_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/enums.dart';
 import '../../data/repositories/providers.dart';
@@ -31,8 +32,32 @@ class _OrderAlarmScreenState extends ConsumerState<OrderAlarmScreen> {
     super.dispose();
   }
 
+  /// Removes the alarm notification from the tray. Never throws (the plugin
+  /// is not available in tests / on unsupported platforms).
+  Future<void> _stopAlarmNotification() async {
+    try {
+      await NotificationService.instance
+          .cancel(NotificationService.notificationIdFor(widget.orderId));
+    } catch (_) {}
+  }
+
+  void _leave() {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      if (router.canPop()) {
+        router.pop();
+      } else {
+        router.go('/orders');
+      }
+    } else {
+      Navigator.of(context).maybePop();
+    }
+  }
+
+  /// [targetStatus] == null means "just close the alarm": the order is left
+  /// untouched (still pending) and stays visible in the Orders list.
   Future<void> _handleAction({
-    required OrderStatus targetStatus,
+    required OrderStatus? targetStatus,
     required bool unlockScreen,
     required String errorPrefix,
   }) async {
@@ -41,23 +66,17 @@ class _OrderAlarmScreenState extends ConsumerState<OrderAlarmScreen> {
     try {
       final repo = ref.read(waterRepositoryProvider);
       final refreshNotifier = ref.read(dataRefreshProvider.notifier);
-      await repo.updateOrderStatus(widget.orderId, targetStatus);
+      if (targetStatus != null) {
+        await repo.updateOrderStatus(widget.orderId, targetStatus);
+      }
+      await _stopAlarmNotification();
       if (unlockScreen) {
         await _alarmChannel.unlock();
       }
       await _alarmChannel.showOnLock(false);
       if (!mounted) return;
 
-      final router = GoRouter.maybeOf(context);
-      if (router != null) {
-        if (router.canPop()) {
-          router.pop();
-        } else {
-          router.go('/orders');
-        }
-      } else {
-        Navigator.of(context).maybePop();
-      }
+      _leave();
 
       // Trigger provider refresh after this route finishes popping so we never
       // rebuild an element while it is being unmounted (_elements.contains crash).
@@ -76,9 +95,12 @@ class _OrderAlarmScreenState extends ConsumerState<OrderAlarmScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final order = (ref.watch(ordersProvider).valueOrNull ?? [])
+    final ordersAsync = ref.watch(ordersProvider);
+    final order = (ordersAsync.valueOrNull ?? [])
         .where((o) => o.id == widget.orderId)
         .firstOrNull;
+    // Order deleted / not readable: never offer Accept (it would create a ghost order).
+    final unavailable = order == null && !ordersAsync.isLoading;
 
     return Scaffold(
       backgroundColor: AppTheme.deepNavy,
@@ -99,13 +121,15 @@ class _OrderAlarmScreenState extends ConsumerState<OrderAlarmScreen> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    order?.customerName ?? 'New Customer Order',
+                    order?.customerName ?? (unavailable ? 'Order not found' : 'Loading order...'),
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    order != null ? '${order.quantity}x ${order.productName}' : 'Order #${widget.orderId}',
+                    order != null
+                        ? '${order.quantity}x ${order.productName}'
+                        : (unavailable ? 'This order is no longer available.' : 'Order #${widget.orderId}'),
                     style: const TextStyle(color: AppTheme.aquaAccent, fontSize: 20),
                   ),
                   if (order?.note.isNotEmpty ?? false) ...[
@@ -114,46 +138,64 @@ class _OrderAlarmScreenState extends ConsumerState<OrderAlarmScreen> {
                   ],
                 ],
               ),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        side: const BorderSide(color: AppTheme.dangerRed),
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                      ),
-                      onPressed: _busy
-                          ? null
-                          : () => _handleAction(
-                                targetStatus: OrderStatus.cancelled,
-                                unlockScreen: false,
-                                errorPrefix: 'Could not dismiss order',
-                              ),
-                      icon: const Icon(Icons.close),
-                      label: const Text('Dismiss'),
-                    ),
+              if (unavailable)
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
+                    onPressed: _busy
+                        ? null
+                        : () => _handleAction(
+                              targetStatus: null,
+                              unlockScreen: false,
+                              errorPrefix: 'Could not close alarm',
+                            ),
+                    icon: const Icon(Icons.close),
+                    label: const Text('Close'),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppTheme.successGreen,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
+                )
+              else
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: Colors.white54),
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                        ),
+                        // Later = stop the alarm only. The order stays pending.
+                        onPressed: _busy
+                            ? null
+                            : () => _handleAction(
+                                  targetStatus: null,
+                                  unlockScreen: false,
+                                  errorPrefix: 'Could not close alarm',
+                                ),
+                        icon: const Icon(Icons.schedule),
+                        label: const Text('Later'),
                       ),
-                      onPressed: _busy
-                          ? null
-                          : () => _handleAction(
-                                targetStatus: OrderStatus.accepted,
-                                unlockScreen: true,
-                                errorPrefix: 'Could not accept order',
-                              ),
-                      icon: const Icon(Icons.check),
-                      label: const Text('Accept Order'),
                     ),
-                  ),
-                ],
-              ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppTheme.successGreen,
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                        ),
+                        onPressed: (_busy || order == null)
+                            ? null
+                            : () => _handleAction(
+                                  targetStatus: OrderStatus.accepted,
+                                  unlockScreen: true,
+                                  errorPrefix: 'Could not accept order',
+                                ),
+                        icon: const Icon(Icons.check),
+                        label: const Text('Accept Order'),
+                      ),
+                    ),
+                  ],
+                ),
             ],
           ),
         ),

@@ -80,6 +80,8 @@ class _WaterFlowAppState extends ConsumerState<WaterFlowApp> with WidgetsBinding
 
     _orderAlarmSub?.cancel();
     _alarmListenKey = key;
+    // Android 13+ drops notifications silently unless this permission is granted.
+    NotificationService.instance.requestPermissions().catchError((_) => false);
     final listeningSinceMs = DateTime.now().millisecondsSinceEpoch;
     final repo = ref.read(waterRepositoryProvider);
 
@@ -99,7 +101,7 @@ class _WaterFlowAppState extends ConsumerState<WaterFlowApp> with WidgetsBinding
         ref.read(dataRefreshProvider.notifier).state++;
         try {
           await NotificationService.instance.showOrderAlarm(
-            id: order.id.hashCode & 0x7fffffff,
+            id: NotificationService.notificationIdFor(order.id),
             orderId: order.id,
             title: 'New Order: ${order.customerName}',
             body: '${order.quantity}x ${order.productName}',
