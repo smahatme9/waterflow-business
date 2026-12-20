@@ -9,9 +9,10 @@ enum UserRole {
   final String label;
 
   static UserRole fromKey(String? key) {
+    // Unknown / missing role -> least privileged role (never silently an owner).
     return UserRole.values.firstWhere(
       (e) => e.key == key,
-      orElse: () => UserRole.vendor,
+      orElse: () => UserRole.customer,
     );
   }
 }

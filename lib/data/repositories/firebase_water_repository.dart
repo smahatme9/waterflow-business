@@ -467,19 +467,6 @@ class FirebaseWaterRepository implements WaterRepository {
   }
 
   @override
-  Future<VendorModel?> findVendorByPlantCode(String plantCode) async {
-    final code = plantCode.trim().toLowerCase();
-    if (code.isEmpty) return null;
-    try {
-      final vendors = await getAllVendors();
-      for (final v in vendors) {
-        if (v.plantCode.trim().toLowerCase() == code) return v;
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  @override
   Future<VendorModel?> getVendorOrNull() async {
     final snap = await _get(_db.ref('vendors/$vendorId'));
     if (!snap.exists || snap.value is! Map) return null;

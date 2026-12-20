@@ -36,6 +36,21 @@ jobs:
         continue-on-error: true
         run: flutter analyze 2>&1 | tee analyze_report.txt
 
+      - name: Lints diagnostics
+        shell: bash
+        continue-on-error: true
+        run: |
+          {
+            echo "--- flutter_lints entries in package_config.json:"
+            grep -c flutter_lints .dart_tool/package_config.json || true
+            echo "--- pub deps (lints):"
+            flutter pub deps --style=compact 2>&1 | grep -i lints || true
+            echo "--- analysis_options.yaml:"
+            cat analysis_options.yaml
+            echo "--- flutter --version:"
+            flutter --version
+          } 2>&1 | tee lints_diag.txt
+
       - name: Flutter test
         shell: bash
         continue-on-error: true
@@ -49,7 +64,7 @@ jobs:
       - name: Build Debug APK
         env:
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
-        run: flutter build apk --debug
+        run: flutter build apk --debug --build-number=${{ github.run_number }} --dart-define=APP_VERSION_CODE=${{ github.run_number }}
 
       - name: Upload text reports
         if: always()
@@ -60,6 +75,7 @@ jobs:
             analyze_report.txt
             test_report.txt
             rules_report.txt
+            lints_diag.txt
           if-no-files-found: ignore
 
       - name: Upload APK

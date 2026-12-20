@@ -322,7 +322,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       await _cacheSession(
         role: role,
         vendorId: targetVendorId,
-        refId: profile?.refId ?? '',
+        refId: profile.refId,
         plantCode: vendor.plantCode,
         subActive: subValid,
         subExpiresAt: vendor.expiresAt,

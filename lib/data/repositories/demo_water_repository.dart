@@ -148,15 +148,6 @@ class DemoWaterRepository implements WaterRepository {
   }
 
   @override
-  Future<VendorModel?> findVendorByPlantCode(String plantCode) async {
-    final code = plantCode.trim().toLowerCase();
-    for (final v in _vendors) {
-      if (v.plantCode.trim().toLowerCase() == code) return v;
-    }
-    return null;
-  }
-
-  @override
   Future<VendorModel> getVendor() async => _vendor;
 
   @override
