@@ -275,10 +275,14 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
         loginEnabled: _loginEnabled,
         authUid: authUid,
       );
-      await ref
-          .read(waterRepositoryProvider)
-          .saveCustomer(model)
-          .timeout(const Duration(seconds: 12));
+      final repo = ref.read(waterRepositoryProvider);
+      if (_existing == null) {
+        await repo.saveCustomer(model).timeout(const Duration(seconds: 12));
+      } else {
+        // Edit: update only profile fields so a delivery recorded meanwhile
+        // (due / jar balance) is never overwritten by this stale form.
+        await repo.updateCustomerProfile(model).timeout(const Duration(seconds: 12));
+      }
       triggerRefresh(ref);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

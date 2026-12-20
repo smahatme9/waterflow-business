@@ -257,6 +257,22 @@ class DemoWaterRepository implements WaterRepository {
   }
 
   @override
+  Future<void> updateCustomerProfile(CustomerModel customer) async {
+    final idx = _customers.indexWhere((c) => c.id == customer.id);
+    if (idx < 0) {
+      _customers.add(customer);
+      return;
+    }
+    final current = _customers[idx];
+    // Keep live balances; apply only the editable profile fields.
+    _customers[idx] = customer.copyWith(
+      dueAmount: current.dueAmount,
+      jarBalances: current.jarBalances,
+      clearLocation: customer.lat == null || customer.lng == null,
+    );
+  }
+
+  @override
   Future<void> deleteCustomer(String customerId) async => _customers.removeWhere((c) => c.id == customerId);
 
   @override

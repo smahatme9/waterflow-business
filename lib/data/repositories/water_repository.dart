@@ -57,6 +57,11 @@ abstract class WaterRepository {
   Future<List<CustomerModel>> getCustomers();
   Future<CustomerModel?> getCustomerById(String customerId);
   Future<void> saveCustomer(CustomerModel customer);
+
+  /// Updates ONLY the editable profile fields of an existing customer.
+  /// Never touches `dueAmount` or `jarBalances`, so a concurrent delivery
+  /// can't be overwritten by a stale edit form (Step 1 lost-update fix).
+  Future<void> updateCustomerProfile(CustomerModel customer);
   Future<void> deleteCustomer(String customerId);
 
   Future<List<DeliveryModel>> getDeliveries({String? dateKey, String? customerId});

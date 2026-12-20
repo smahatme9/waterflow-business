@@ -621,6 +621,33 @@ class FirebaseWaterRepository implements WaterRepository {
   Future<void> saveCustomer(CustomerModel customer) =>
       _node('customers').child(customer.id).set(customer.toJson()).timeout(_timeout);
 
+  /// Partial RTDB update map for editing a customer profile. Deliberately
+  /// excludes `dueAmount` and `jarBalances` (they change via transactions),
+  /// so a stale edit form can never overwrite them. A null value (e.g. a
+  /// cleared GPS location) removes that key in RTDB, which is what we want.
+  static Map<String, Object?> customerProfileUpdateMap(CustomerModel c) => {
+        'name': c.name,
+        'phone': c.phone,
+        'address': c.address,
+        'state': c.state,
+        'city': c.city,
+        'groupId': c.groupId,
+        'lat': c.lat,
+        'lng': c.lng,
+        'qrCodeId': c.qrCodeId,
+        'isActive': c.isActive,
+        'customRates': c.customRates,
+        'pin': c.pin,
+        'loginEnabled': c.loginEnabled,
+        'authUid': c.authUid,
+      };
+
+  @override
+  Future<void> updateCustomerProfile(CustomerModel customer) => _node('customers')
+      .child(customer.id)
+      .update(customerProfileUpdateMap(customer))
+      .timeout(_timeout);
+
   @override
   Future<void> deleteCustomer(String customerId) =>
       _node('customers').child(customerId).remove().timeout(_timeout);
