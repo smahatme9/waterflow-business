@@ -14,6 +14,7 @@ class QrScreen extends ConsumerStatefulWidget {
 
 class _QrScreenState extends ConsumerState<QrScreen> {
   bool _handled = false;
+  DateTime? _lastUnknownSnackAt;
 
   void _onDetect(BarcodeCapture capture) {
     if (_handled) return;
@@ -30,9 +31,18 @@ class _QrScreenState extends ConsumerState<QrScreen> {
         builder: (_) => QuickDeliverySheet(customer: match),
       ).whenComplete(() => _handled = false);
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No customer found for QR: $raw')),
-      );
+      // The camera reports every frame; show the "unknown QR" message at most
+      // once every 3 seconds instead of queueing one per frame.
+      final now = DateTime.now();
+      final last = _lastUnknownSnackAt;
+      if (last == null || now.difference(last) > const Duration(seconds: 3)) {
+        _lastUnknownSnackAt = now;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text('No customer found for QR: $raw')),
+          );
+      }
     }
   }
 

@@ -23,6 +23,22 @@ class ReportsScreen extends ConsumerWidget {
         title: const Text('Reports & Exports'),
         actions: [
           IconButton(
+            tooltip: 'Export Deliveries CSV',
+            icon: const Icon(Icons.receipt_long_outlined),
+            onPressed: () async {
+              try {
+                final file = await ref.read(csvExportServiceProvider).exportDeliveries(deliveries);
+                await Share.shareXFiles([XFile(file.path)], text: 'WaterFlow Deliveries CSV');
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(backgroundColor: AppTheme.dangerRed, content: Text('Export failed: $e')),
+                  );
+                }
+              }
+            },
+          ),
+          IconButton(
             tooltip: 'Export Customers CSV',
             icon: const Icon(Icons.download),
             onPressed: () async {

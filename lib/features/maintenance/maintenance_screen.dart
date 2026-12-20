@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/amount_validator.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/enums.dart';
 import '../../data/models/maintenance_model.dart';
@@ -15,6 +16,12 @@ class MaintenanceScreen extends ConsumerWidget {
       builder: (_) => const _AddMaintenanceDialog(),
     );
     if (result == null || !context.mounted || result.description.isEmpty) return;
+    if (!AmountValidator.isValidCost(result.cost)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Cost cannot be negative.')),
+      );
+      return;
+    }
 
     try {
       await ref.read(waterRepositoryProvider).saveMaintenance(

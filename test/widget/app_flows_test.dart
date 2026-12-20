@@ -203,6 +203,31 @@ void main() {
     expect(find.text('Mark Paid'), findsNothing);
   });
 
+  testWidgets('Staff Billing screen hides Generate Bill (only the owner can write bills)', (tester) async {
+    _setPhoneViewport(tester);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [userRoleProvider.overrideWith((_) => UserRole.staff)],
+        child: const MaterialApp(home: BillingScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('PDF Bills & Invoices'), findsOneWidget);
+    expect(find.text('Generate Bill'), findsNothing);
+  });
+
+  testWidgets('Vendor Billing screen shows Generate Bill', (tester) async {
+    _setPhoneViewport(tester);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [userRoleProvider.overrideWith((_) => UserRole.vendor)],
+        child: const MaterialApp(home: BillingScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Generate Bill'), findsOneWidget);
+  });
+
   testWidgets('CustomerFormScreen validates required fields', (tester) async {
     _setPhoneViewport(tester);
     await tester.pumpWidget(

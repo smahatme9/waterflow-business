@@ -4,12 +4,15 @@ import '../../data/models/customer_model.dart';
 import '../../data/models/delivery_model.dart';
 
 class CsvExportService {
+  /// Excel needs a UTF-8 BOM to show Hindi/Marathi text correctly.
+  static const String utf8Bom = '\uFEFF';
+
   String _escape(Object? v) {
     final s = (v ?? '').toString().replaceAll('"', '""');
     return '"$s"';
   }
 
-  Future<File> exportCustomers(List<CustomerModel> customers) async {
+  String customersCsv(List<CustomerModel> customers) {
     final buffer = StringBuffer();
     buffer.writeln('ID,Name,Phone,Address,City,State,DueAmount,JarsInUse,Active');
     for (final c in customers) {
@@ -25,12 +28,16 @@ class CsvExportService {
         _escape(c.isActive),
       ].join(','));
     }
-    final dir = await getTemporaryDirectory();
-    final file = File('${dir.path}/waterflow_customers.csv');
-    return file.writeAsString(buffer.toString(), flush: true);
+    return buffer.toString();
   }
 
-  Future<File> exportDeliveries(List<DeliveryModel> deliveries) async {
+  Future<File> exportCustomers(List<CustomerModel> customers) async {
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/waterflow_customers.csv');
+    return file.writeAsString('$utf8Bom${customersCsv(customers)}', flush: true);
+  }
+
+  String deliveriesCsv(List<DeliveryModel> deliveries) {
     final buffer = StringBuffer();
     buffer.writeln('Date,ID,Customer,StaffID,Delivered,Returned,BillTotal,AmountPaid,PaymentMode');
     for (final d in deliveries) {
@@ -46,8 +53,12 @@ class CsvExportService {
         _escape(d.paymentMode.label),
       ].join(','));
     }
+    return buffer.toString();
+  }
+
+  Future<File> exportDeliveries(List<DeliveryModel> deliveries) async {
     final dir = await getTemporaryDirectory();
     final file = File('${dir.path}/waterflow_deliveries.csv');
-    return file.writeAsString(buffer.toString(), flush: true);
+    return file.writeAsString('$utf8Bom${deliveriesCsv(deliveries)}', flush: true);
   }
 }

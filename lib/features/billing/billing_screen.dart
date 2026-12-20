@@ -275,7 +275,9 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text(role == UserRole.customer ? 'My PDF Bills' : 'PDF Bills & Invoices')),
-      floatingActionButton: role == UserRole.customer
+      // Only the owner can write bills (database rules); staff would just get
+      // a permission-denied error, so don't offer the button.
+      floatingActionButton: role != UserRole.vendor
           ? null
           : FloatingActionButton.extended(
               onPressed: _generateBill,

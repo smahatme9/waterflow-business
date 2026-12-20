@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/amount_validator.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/expense_model.dart';
 import '../../data/repositories/providers.dart';
@@ -15,6 +16,12 @@ class AccountingScreen extends ConsumerWidget {
       builder: (_) => _AccountingEntryDialog(isIncome: isIncome),
     );
     if (result == null || !context.mounted || result.title.isEmpty) return;
+    if (!AmountValidator.isValidEntryAmount(result.amount)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter an amount greater than 0.')),
+      );
+      return;
+    }
 
     try {
       await ref.read(waterRepositoryProvider).saveExpense(
