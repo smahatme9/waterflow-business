@@ -57,36 +57,47 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     try {
       final repo = ref.read(waterRepositoryProvider);
       final now = DateTime.now();
-      final start = AppFormatters.dateKey(DateTime(now.year, now.month, 1));
+      final monthStart = AppFormatters.dateKey(DateTime(now.year, now.month, 1));
       final end = AppFormatters.dateKey(now);
 
-      // BUG-16: Prevent duplicate bill for same customer + periodStart + periodEnd.
+      // Step 3: a new bill starts the day after this customer's latest bill of
+      // the month, so two bills can never overlap (same deliveries billed twice).
       final existingBills = await repo.getBills(customerId: selected.id);
-      final duplicate = BalanceCalculator.findDuplicateBill(
+      final start = BalanceCalculator.nextBillStart(
+        bills: existingBills,
+        customerId: selected.id,
+        monthStart: monthStart,
+      );
+      if (start.compareTo(end) > 0) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '"${selected.name}" is already billed up to $end. Delete the latest bill first if you need to generate it again.',
+            ),
+          ),
+        );
+        return;
+      }
+      // Safety net (e.g. a bill created from another phone a moment ago).
+      final overlap = BalanceCalculator.findOverlappingBill(
         existingBills,
         customerId: selected.id,
         periodStart: start,
         periodEnd: end,
       );
-      String billId = 'bill_${now.millisecondsSinceEpoch}';
-      if (duplicate != null) {
+      if (overlap != null) {
         if (!mounted) return;
-        final replace = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Bill Already Exists'),
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
             content: Text(
-              'A bill for "${selected.name}" ($start to $end) already exists (${AppFormatters.currency(duplicate.totalAmount)}, ${duplicate.status.label}). Replace it?',
+              'An existing bill (${overlap.periodStart} to ${overlap.periodEnd}) overlaps this period. Refresh and try again.',
             ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Replace')),
-            ],
           ),
         );
-        if (replace != true) return;
-        billId = duplicate.id;
+        return;
       }
+      final billId = 'bill_${now.millisecondsSinceEpoch}';
 
       final bill = BalanceCalculator.computeBill(
         id: billId,
@@ -98,6 +109,11 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
       );
       await repo.saveBill(bill);
       triggerRefresh(ref);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Bill generated for ${bill.periodStart} to ${bill.periodEnd}')),
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -165,6 +181,37 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
 
   Future<void> _markPaid(BillModel bill) async {
     if (_busyBillIds.contains(bill.id)) return;
+
+    // Step 3: confirm first, and warn when the customer's live due is already
+    // lower than this bill's unpaid amount (they may have paid via a delivery).
+    final unpaid = BalanceCalculator.billUnpaidDelta(bill);
+    double? due;
+    try {
+      due = (await ref.read(waterRepositoryProvider).getCustomerById(bill.customerId))?.dueAmount;
+    } catch (_) {}
+    if (!mounted) return;
+    final dueNow = due;
+    final String message;
+    if (dueNow != null && dueNow < unpaid - 0.005) {
+      message = 'The customer\'s current due is ${AppFormatters.currency(dueNow)}, but this bill has '
+          '${AppFormatters.currency(unpaid)} unpaid. They may already have paid through a delivery entry. '
+          'Marking it paid will take the due down to ${AppFormatters.currency(dueNow - unpaid)}.';
+    } else {
+      message = 'Mark this bill as paid? ${bill.customerName}\'s due will reduce by '
+          '${AppFormatters.currency(unpaid)}.';
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Mark Bill Paid?'),
+        content: Text(message),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Mark Paid')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted || _busyBillIds.contains(bill.id)) return;
     setState(() => _busyBillIds.add(bill.id));
     try {
       await ref.read(waterRepositoryProvider).markBillPaid(bill);
@@ -187,7 +234,8 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Bill?'),
         content: Text(
-          'Permanently delete the bill for "${bill.customerName}" (${bill.periodStart} to ${bill.periodEnd}, ${AppFormatters.currency(bill.totalAmount)})?',
+          'Permanently delete the bill for "${bill.customerName}" (${bill.periodStart} to ${bill.periodEnd}, ${AppFormatters.currency(bill.totalAmount)})?'
+          '${bill.status == BillStatus.paid ? '\n\nThis bill was already marked Paid. Generating it again can let the same amount be settled twice.' : ''}',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),

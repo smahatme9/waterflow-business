@@ -3,6 +3,7 @@ import '../../data/models/customer_model.dart';
 import '../../data/models/delivery_model.dart';
 import '../../data/models/enums.dart';
 import '../../data/models/product_model.dart';
+import 'formatters.dart';
 
 /// Pure, side-effect-free calculation helpers used by repositories and tests.
 class BalanceCalculator {
@@ -92,6 +93,47 @@ class BalanceCalculator {
       }
     }
     return null;
+  }
+
+  /// Finds a bill of the same customer whose period overlaps
+  /// `[periodStart..periodEnd]` (inclusive, `yyyy-MM-dd` keys). Overlapping
+  /// bills bill the same deliveries twice and let one amount be settled twice.
+  static BillModel? findOverlappingBill(
+    List<BillModel> bills, {
+    required String customerId,
+    required String periodStart,
+    required String periodEnd,
+  }) {
+    for (final b in bills) {
+      if (b.customerId != customerId) continue;
+      if (b.periodStart.compareTo(periodEnd) <= 0 &&
+          b.periodEnd.compareTo(periodStart) >= 0) {
+        return b;
+      }
+    }
+    return null;
+  }
+
+  /// Start date for the NEXT bill of [customerId] in the current month: the day
+  /// after the customer's latest bill that ends on/after [monthStart], or
+  /// [monthStart] itself when there is no such bill. Guarantees a new bill
+  /// never overlaps an existing one.
+  static String nextBillStart({
+    required List<BillModel> bills,
+    required String customerId,
+    required String monthStart,
+  }) {
+    String? latestEnd;
+    for (final b in bills) {
+      if (b.customerId != customerId) continue;
+      if (b.periodEnd.compareTo(monthStart) < 0) continue;
+      if (latestEnd == null || b.periodEnd.compareTo(latestEnd) > 0) {
+        latestEnd = b.periodEnd;
+      }
+    }
+    if (latestEnd == null) return monthStart;
+    final d = DateTime.parse(latestEnd);
+    return AppFormatters.dateKey(DateTime(d.year, d.month, d.day + 1));
   }
 
   static ProductModel applyDeliveryToInventory(ProductModel product, DeliveryItem item) {
