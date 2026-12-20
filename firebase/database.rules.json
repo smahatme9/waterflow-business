@@ -15,7 +15,7 @@
     "usedPhones": {
       "$phone": {
         ".read": "auth != null",
-        ".write": "auth != null && (!data.exists() || root.child('admins').child(auth.uid).val() == true)"
+        ".write": "auth != null && (root.child('admins').child(auth.uid).val() == true || (!data.exists() && newData.val() == auth.uid && ('+' + $phone) == root.child('vendors').child(auth.uid).child('phone').val()) || (data.val() == auth.uid && !newData.exists()))"
       }
     },
     "users": {

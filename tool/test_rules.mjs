@@ -201,5 +201,30 @@ t('admin can delete bills/vA/b1', ALLOW, 'write', 'bills/vA/b1', 'admin1', null)
 t('admin can delete linked users/sA', ALLOW, 'write', 'users/sA', 'admin1', null);
 t('admin can delete usedPhones/919876543210', ALLOW, 'write', 'usedPhones/919876543210', 'admin1', null);
 
+// ---- 7a: trial-phone claims are tied to the claimant's uid and own phone ----
+const withVendorPhone = () => {
+  const d = base();
+  d.vendors.vA.phone = '+919876543210';
+  return d;
+};
+const withClaim = (value) => {
+  const d = withVendorPhone();
+  d.usedPhones = { '919876543210': value };
+  return d;
+};
+t('vendor claims their own phone with their own uid', ALLOW, 'write', 'usedPhones/919876543210', 'vA', 'vA', { db: withVendorPhone() });
+t('claim with the old value true is rejected', DENY, 'write', 'usedPhones/919876543210', 'vA', true, { db: withVendorPhone() });
+t("claim with someone else's uid is rejected", DENY, 'write', 'usedPhones/919876543210', 'vA', 'vB', { db: withVendorPhone() });
+t("claim of a phone that is not the vendor's own is rejected", DENY, 'write', 'usedPhones/919000000009', 'vA', 'vA', { db: withVendorPhone() });
+t('claim without a vendor record is rejected', DENY, 'write', 'usedPhones/919876543210', 'vNew', 'vNew', { db: withVendorPhone() });
+t('a customer cannot claim an arbitrary phone', DENY, 'write', 'usedPhones/919000000002', 'cA1', 'cA1', { db: withVendorPhone() });
+t('claimant can release their own claim (signup rollback)', ALLOW, 'write', 'usedPhones/919876543210', 'vA', null, { db: withClaim('vA') });
+t("another user cannot release someone else's claim", DENY, 'write', 'usedPhones/919876543210', 'vB', null, { db: withClaim('vA') });
+t('an existing claim cannot be taken over', DENY, 'write', 'usedPhones/919876543210', 'vB', 'vB', { db: withClaim('vA') });
+t('claimant cannot rewrite the value to another uid', DENY, 'write', 'usedPhones/919876543210', 'vA', 'vB', { db: withClaim('vA') });
+t('old claims (true) can only be released by an admin', DENY, 'write', 'usedPhones/919876543210', 'vA', null, { db: withClaim(true) });
+t('admin can release an old claim (true)', ALLOW, 'write', 'usedPhones/919876543210', 'admin1', null, { db: withClaim(true) });
+t('admin can claim any phone (admin-created vendors)', ALLOW, 'write', 'usedPhones/919000000003', 'admin1', 'admin1', { db: withVendorPhone() });
+
 console.log(`\nRules tests: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

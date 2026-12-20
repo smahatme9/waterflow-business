@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/foundation.dart';
@@ -265,15 +266,25 @@ class FirebaseWaterRepository implements WaterRepository {
   Future<bool> isPhoneUsedForTrial(String normalizedPhone) async {
     try {
       final snap = await _get(_db.ref('usedPhones/$normalizedPhone'));
-      return snap.exists && snap.value == true;
+      return trialPhoneIsClaimed(snap.exists ? snap.value : null);
     } catch (_) {
       return false;
     }
   }
 
+  /// A claim is the claimant's uid (new) or `true` (older entries).
+  static bool trialPhoneIsClaimed(Object? value) => value != null && value != false;
+
   @override
-  Future<void> claimTrialPhone(String normalizedPhone) =>
-      _db.ref('usedPhones/$normalizedPhone').set(true).timeout(_timeout);
+  Future<void> claimTrialPhone(String normalizedPhone) {
+    // The database rules only accept a claim whose value is the caller's own
+    // uid, and only that uid (or an admin) can release it again.
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) {
+      return Future.error(StateError('Sign in before claiming the trial phone.'));
+    }
+    return _db.ref('usedPhones/$normalizedPhone').set(uid).timeout(_timeout);
+  }
 
   @override
   Future<void> releaseTrialPhone(String normalizedPhone) async {
