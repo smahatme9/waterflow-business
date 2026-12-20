@@ -11,18 +11,19 @@ import '../utils/balance_calculator.dart';
 import '../utils/formatters.dart';
 
 class PdfBillService {
-  /// Builds the UPI QR payload when vendor has configured a non-empty UPI ID,
-  /// or returns `null` so no fake fallback UPI QR is rendered (BUG-07).
+  /// Builds the UPI QR payload when vendor has configured a non-empty UPI ID
+  /// AND the bill still has an unpaid balance. Returns `null` otherwise, so no
+  /// fake fallback QR (BUG-07) and no payment QR on an already-paid bill.
   static String? buildUpiQrData({
     required VendorModel vendor,
     required BillModel bill,
   }) {
     final cleanUpiId = vendor.upiId.trim();
-    if (cleanUpiId.isEmpty) return null;
+    if (cleanUpiId.isEmpty || bill.balanceDue <= 0) return null;
     return AppFormatters.buildUpiUri(
       upiId: cleanUpiId,
       payeeName: vendor.businessName,
-      amount: bill.balanceDue > 0 ? bill.balanceDue : bill.totalAmount,
+      amount: bill.balanceDue,
       note: 'Bill ${bill.id}',
     );
   }

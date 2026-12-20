@@ -42,12 +42,18 @@ class AppFormatters {
     String note = 'Water Bill Payment',
   }) {
     final params = <String, String>{
-      'pa': upiId,
-      'pn': payeeName,
-      'am': amount.toStringAsFixed(2),
+      'pa': upiId.trim(),
+      'pn': payeeName.trim(),
+      // No amount (static QR) -> omit `am` so UPI apps let the payer type it.
+      // `am=0.00` is rejected by many apps.
+      if (amount > 0) 'am': amount.toStringAsFixed(2),
       'cu': 'INR',
-      'tn': note,
+      if (note.trim().isNotEmpty) 'tn': note.trim(),
     };
-    return Uri(scheme: 'upi', host: 'pay', queryParameters: params).toString();
+    // Dart encodes spaces as '+' in query strings; UPI apps expect '%20'
+    // (a real '+' in a value is already encoded as '%2B', so this is safe).
+    return Uri(scheme: 'upi', host: 'pay', queryParameters: params)
+        .toString()
+        .replaceAll('+', '%20');
   }
 }
