@@ -39,6 +39,14 @@ class RtdbTxResult {
   const RtdbTxResult({required this.committed, this.value});
 }
 
+/// Marker for an atomic, server-side "add [delta] to the current number" write
+/// inside [RtdbOps.updateRoot]. The server applies it to whatever value is
+/// stored at that moment, so a concurrent change can never be overwritten.
+class RtdbIncrement {
+  final num delta;
+  const RtdbIncrement(this.delta);
+}
+
 /// Minimal RTDB operation seam used by transactional/atomic methods so unit
 /// tests can verify cold-cache retries, rollbacks, and error surfacing with an
 /// in-memory fake without Firebase initialization (V9-E1a).
@@ -66,8 +74,15 @@ class _FirebaseRtdbOps implements RtdbOps {
   }
 
   @override
-  Future<void> updateRoot(Map<String, Object?> updates) =>
-      _db.ref().update(updates).timeout(_timeout);
+  Future<void> updateRoot(Map<String, Object?> updates) {
+    final converted = <String, Object?>{
+      for (final e in updates.entries)
+        e.key: e.value is RtdbIncrement
+            ? ServerValue.increment((e.value as RtdbIncrement).delta)
+            : e.value,
+    };
+    return _db.ref().update(converted).timeout(_timeout);
+  }
 
   @override
   Future<void> removePath(String path) =>
@@ -949,7 +964,7 @@ class FirebaseWaterRepository implements WaterRepository {
     required String billId,
     required double billTotalAmount,
     String? customerId,
-    double? currentCustomerDue,
+    bool customerExists = false,
     required double unpaidDelta,
   }) {
     final updates = <String, Object?>{
@@ -957,14 +972,13 @@ class FirebaseWaterRepository implements WaterRepository {
       'bills/$vendorId/$billId/status': BillStatus.paid.key,
     };
     if (unpaidDelta > 0 &&
+        customerExists &&
         customerId != null &&
-        customerId.trim().isNotEmpty &&
-        currentCustomerDue != null) {
-      updates['customers/$vendorId/$customerId/dueAmount'] =
-          BalanceCalculator.dueAfterBillSettlement(
-        currentDue: currentCustomerDue,
-        unpaidDelta: unpaidDelta,
-      );
+        customerId.trim().isNotEmpty) {
+      // Atomic server-side subtraction (same math as
+      // BalanceCalculator.dueAfterBillSettlement) instead of "read the due,
+      // write an absolute value", so a delivery recorded in between is kept.
+      updates['customers/$vendorId/$customerId/dueAmount'] = RtdbIncrement(-unpaidDelta);
     }
     return updates;
   }
@@ -979,12 +993,12 @@ class FirebaseWaterRepository implements WaterRepository {
     if (liveBill.status == BillStatus.paid) return;
 
     final unpaidDelta = BalanceCalculator.billUnpaidDelta(liveBill);
-    double? currentCustomerDue;
+    var customerExists = false;
     if (unpaidDelta > 0 && liveBill.customerId.trim().isNotEmpty) {
+      // Only checks that the customer still exists (so we never create a
+      // ghost customer node); the due itself is changed by an atomic increment.
       final rawCust = await _ops.getPath('customers/$vendorId/${liveBill.customerId}');
-      if (rawCust is Map) {
-        currentCustomerDue = (rawCust['dueAmount'] as num?)?.toDouble() ?? 0.0;
-      }
+      customerExists = rawCust is Map;
     }
 
     final updates = markBillPaidUpdates(
@@ -992,7 +1006,7 @@ class FirebaseWaterRepository implements WaterRepository {
       billId: liveBill.id,
       billTotalAmount: liveBill.totalAmount,
       customerId: liveBill.customerId,
-      currentCustomerDue: currentCustomerDue,
+      customerExists: customerExists,
       unpaidDelta: unpaidDelta,
     );
     await _ops.updateRoot(updates);

@@ -24,6 +24,10 @@ class _FakeRtdbOps implements RtdbOps {
   String? failRemoveOnPath;
   bool failUpdateRoot = false;
 
+  /// Runs at the start of `updateRoot`, to simulate another device changing
+  /// data between a read and the write that follows it.
+  void Function()? beforeUpdateRoot;
+
   void seed(String path, Object? value) {
     _writePath(path, _deepCopy(value));
   }
@@ -91,9 +95,18 @@ class _FakeRtdbOps implements RtdbOps {
     if (failUpdateRoot) {
       throw StateError('Simulated network drop during atomic updateRoot');
     }
+    beforeUpdateRoot?.call();
     updateRootCalls.add(Map<String, Object?>.from(updates));
     for (final entry in updates.entries) {
-      _writePath(entry.key, _deepCopy(entry.value));
+      final v = entry.value;
+      if (v is RtdbIncrement) {
+        // Server-side add: applied to whatever is stored right now.
+        final cur = _readPath(entry.key);
+        final base = cur is num ? cur.toDouble() : 0.0;
+        _writePath(entry.key, base + v.delta);
+      } else {
+        _writePath(entry.key, _deepCopy(v));
+      }
     }
   }
 
@@ -348,11 +361,13 @@ void main() {
 
       // Exactly one atomic multi-path update touching both bill and customer.
       expect(fake.updateRootCalls.length, 1);
-      expect(fake.updateRootCalls.single, {
-        'bills/v1/bill_700/paidAmount': 700.0,
-        'bills/v1/bill_700/status': 'paid',
-        'customers/v1/anju/dueAmount': -600.0,
-      });
+      final call = fake.updateRootCalls.single;
+      expect(call.length, 3);
+      expect(call['bills/v1/bill_700/paidAmount'], 700.0);
+      expect(call['bills/v1/bill_700/status'], 'paid');
+      final inc = call['customers/v1/anju/dueAmount'];
+      expect(inc, isA<RtdbIncrement>());
+      expect((inc as RtdbIncrement).delta, -700.0);
       expect((fake.read('bills/v1/bill_700') as Map)['status'], 'paid');
       expect((fake.read('customers/v1/anju') as Map)['dueAmount'], -600.0);
 
@@ -360,6 +375,75 @@ void main() {
       await repo.markBillPaid(bill);
       expect(fake.updateRootCalls.length, 1);
       expect((fake.read('customers/v1/anju') as Map)['dueAmount'], -600.0);
+    });
+
+    test('Step 8: markBillPaid keeps a delivery recorded between its read and its write', () async {
+      final fake = _FakeRtdbOps();
+      fake.seed('customers/v1/anju', {'name': 'Anju', 'dueAmount': 100.0});
+      fake.seed('bills/v1/bill_700', {
+        'customerId': 'anju',
+        'customerName': 'Anju',
+        'periodStart': '2026-12-01',
+        'periodEnd': '2026-12-19',
+        'totalAmount': 700.0,
+        'paidAmount': 0.0,
+        'status': 'unpaid',
+        'createdAt': 1000,
+      });
+      const bill = BillModel(
+        id: 'bill_700',
+        customerId: 'anju',
+        customerName: 'Anju',
+        periodStart: '2026-12-01',
+        periodEnd: '2026-12-19',
+        totalAmount: 700,
+        paidAmount: 0,
+        status: BillStatus.unpaid,
+        createdAt: 1000,
+      );
+
+      // A delivery adds 50 to the due right before Mark Paid writes.
+      fake.beforeUpdateRoot = () {
+        final cust = fake.read('customers/v1/anju') as Map;
+        fake.seed('customers/v1/anju/dueAmount', (cust['dueAmount'] as num).toDouble() + 50);
+      };
+
+      final repo = FirebaseWaterRepository.forTesting(vendorId: 'v1', ops: fake);
+      await repo.markBillPaid(bill);
+
+      // 100 + 50 (delivery) - 700 (bill) = -550. The old absolute write gave -600.
+      expect((fake.read('customers/v1/anju') as Map)['dueAmount'], -550.0);
+      expect((fake.read('bills/v1/bill_700') as Map)['status'], 'paid');
+    });
+
+    test('markBillPaid does not create a ghost customer when the customer was deleted', () async {
+      final fake = _FakeRtdbOps();
+      fake.seed('bills/v1/bill_x', {
+        'customerId': 'gone',
+        'customerName': 'Gone',
+        'periodStart': '2026-12-01',
+        'periodEnd': '2026-12-19',
+        'totalAmount': 300.0,
+        'paidAmount': 0.0,
+        'status': 'unpaid',
+        'createdAt': 1000,
+      });
+      const bill = BillModel(
+        id: 'bill_x',
+        customerId: 'gone',
+        customerName: 'Gone',
+        periodStart: '2026-12-01',
+        periodEnd: '2026-12-19',
+        totalAmount: 300,
+        paidAmount: 0,
+        status: BillStatus.unpaid,
+        createdAt: 1000,
+      );
+      final repo = FirebaseWaterRepository.forTesting(vendorId: 'v1', ops: fake);
+      await repo.markBillPaid(bill);
+
+      expect((fake.read('bills/v1/bill_x') as Map)['status'], 'paid');
+      expect(fake.read('customers/v1/gone'), isNull);
     });
 
     test('FirebaseWaterRepository.markBillPaid preserves -600 advance with 700 and 350 bills, and fails atomically', () async {
